@@ -120,16 +120,17 @@ func (c *Client) recoverContext(ctx context.Context) error {
 	if err != nil {
 		// The failed bootstrap has already closed its local resources. Retain
 		// its counters and actual security cleanup outcome, without claiming a
-		// remote context release that never completed.
+		// remote context release that never completed or contaminating Close()
+		// with a dial/bootstrap error.
 		c.closed, c.stats.Closed = true, true
 		c.stats.SecurityClosed = c.connection.securityClosed
-		c.closeErr = err
+		c.closeErr = c.connection.closeErr
 		return fmt.Errorf("replacement worker: %w", err)
 	}
 	c.stats.Connections = append(c.stats.Connections, c.workerAddress)
 	c.stats.SecurityContexts = append(c.stats.SecurityContexts, SecurityObservation{"worker", c.connection.mechanism})
 	if err = c.connection.query(ctx, wire.HTTPInterface); err != nil {
-		cleanup, cancel := context.WithTimeout(ctx, 5*time.Second)
+		cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		closeErr := c.closeLocked(cleanup)
 		cancel()
 		return errors.Join(err, closeErr)

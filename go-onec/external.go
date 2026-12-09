@@ -12,6 +12,7 @@ import (
 	"onec/wire"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -342,5 +343,9 @@ func (c *Client) ExecuteProcessing(ctx context.Context, epf []byte, filename, me
 	if e != nil {
 		return Value{}, e
 	}
-	return c.CallNoContext(ctx, f, method, args...)
+	v, callErr := c.CallNoContext(ctx, f, method, args...)
+	cleanup, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	closeErr := c.CloseForm(cleanup, f)
+	cancel()
+	return v, errors.Join(callErr, closeErr)
 }

@@ -47,14 +47,15 @@ type Error struct {
 func (e *Error) Error() string { return "web " + e.Operation + ": " + e.Kind }
 
 type LoginResult struct {
-	Method               string `json:"method"`
-	WebVersion           string `json:"web_version"`
-	Authenticated        bool   `json:"authenticated"`
-	CredentialsSubmitted bool   `json:"credentials_submitted"`
-	ApplicationReady     bool   `json:"application_ready"`
-	PasswordStatus       int    `json:"password_status,omitempty"`
-	SessionPresent       bool   `json:"session_present"`
-	Requests             int    `json:"requests"`
+	Method                    string `json:"method"`
+	WebVersion                string `json:"web_version"`
+	Authenticated             bool   `json:"authenticated"`
+	AuthenticationNotRequired bool   `json:"authentication_not_required,omitempty"`
+	CredentialsSubmitted      bool   `json:"credentials_submitted"`
+	ApplicationReady          bool   `json:"application_ready"`
+	PasswordStatus            int    `json:"password_status,omitempty"`
+	SessionPresent            bool   `json:"session_present"`
+	Requests                  int    `json:"requests"`
 }
 
 // Client owns one attempt and an in-memory cookie/session context. Methods are
@@ -63,6 +64,7 @@ type Client struct {
 	mu                               sync.Mutex
 	cfg                              Config
 	base                             *url.URL
+	publication                      *url.URL
 	http                             *http.Client
 	transport                        *http.Transport
 	version, session                 string
@@ -95,6 +97,7 @@ func newTransport(ctx context.Context, cfg Config) (*Client, error) {
 	}
 	p, _ := webprobe.NewPlan(webprobe.Config{URL: cfg.URL, Timeout: cfg.Timeout})
 	u, _ := url.Parse(p.URL)
+	pub, _ := url.Parse(p.Publication)
 	timeout := cfg.Timeout
 	if timeout == 0 {
 		timeout = 30 * time.Second
@@ -119,7 +122,7 @@ func newTransport(ctx context.Context, cfg Config) (*Client, error) {
 	}, TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.Insecure}, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: timeout, MaxResponseHeaderBytes: 64 << 10, MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1}
 	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
 	h := &http.Client{Transport: t, Jar: jar, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return &Client{cfg: cfg, base: u, http: h, transport: t}, nil
+	return &Client{cfg: cfg, base: u, publication: pub, http: h, transport: t}, nil
 }
 
 // New fetches only the supplied entry directory to discover its web build.
@@ -155,17 +158,29 @@ type response struct {
 }
 
 func (c *Client) request(ctx context.Context, op, method, path string, q url.Values, body []byte, session bool, basic string) (response, error) {
-	u := *c.base
+	return c.requestWithBase(ctx, c.base, op, method, path, q.Encode(), body, session, basic, true)
+}
+
+func (c *Client) requestWithBase(ctx context.Context, base *url.URL, op, method, path, rawQuery string, body []byte, session bool, basic string, jsonAccept bool) (response, error) {
+	u := *base
 	u.Path += path
 	u.RawPath = ""
-	u.RawQuery = q.Encode()
-	req, err := http.NewRequestWithContext(ctx, method, u.String(), bytes.NewReader(body))
+	u.RawQuery = rawQuery
+	var reader io.Reader
+	if len(body) > 0 {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, u.String(), reader)
 	if err != nil {
 		return response{}, &Error{Operation: op, Kind: "invalid_request"}
 	}
 	req.Header.Set("User-Agent", "onec-web-client/1")
-	req.Header.Set("Accept", "application/json")
-	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if jsonAccept && (method != http.MethodGet || strings.HasPrefix(path, "e1cib/")) {
+		req.Header.Set("Accept", "application/json")
+	}
+	if len(body) > 0 {
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	}
 	if session && c.session != "" {
 		req.Header.Set("vrs-session", c.session)
 	}

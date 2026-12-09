@@ -120,12 +120,16 @@ func addWebError(report map[string]any, key string, err error) {
 
 func readWebPassword(in *os.File, diagnostic io.Writer, stdin bool) (string, error) {
 	if stdin {
-		b, err := io.ReadAll(io.LimitReader(in, 4097))
+		b, err := io.ReadAll(io.LimitReader(in, 4099))
 		defer clear(b)
-		if err != nil || len(b) > 4096 {
+		if err != nil {
 			return "", errors.New("password input limit or read error")
 		}
-		return strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r"), nil
+		trimmed := strings.TrimSuffix(strings.TrimSuffix(string(b), "\n"), "\r")
+		if len(trimmed) > 4096 || strings.ContainsAny(trimmed, "\r\n") {
+			return "", errors.New("password input limit or multiline input")
+		}
+		return trimmed, nil
 	}
 	if !term.IsTerminal(int(in.Fd())) {
 		return "", errors.New("use an interactive terminal or --password-stdin")

@@ -430,7 +430,7 @@ func operationMembers(op FormCollectionOperation) ([]string, []int64, error) {
 				return nil, nil, errors.New("invalid collection move distance")
 			}
 		default:
-			if value < 0 || value > MaxFormCollectionRows {
+			if value < 0 || value >= MaxFormCollectionRows {
 				return nil, nil, errors.New("invalid collection operation index")
 			}
 		}
@@ -620,23 +620,47 @@ func ApplyFormCollectionOperations(ids []int64, lastID int64, ops []FormCollecti
 		delete(seen, out[index])
 		out = append(out[:index], out[index+1:]...)
 	}
+	const maxRowMutations = 200000
+	mutations := 0
+	charge := func(n int) bool {
+		if n < 0 || mutations > maxRowMutations-n {
+			return false
+		}
+		mutations += n
+		return true
+	}
 	for _, op := range ops {
 		if _, _, err := operationMembers(op); err != nil {
 			return fail()
 		}
 		switch op.Kind {
 		case "add":
-			if !insert(op.Index, op.ID) {
+			if !charge(1) || !insert(op.Index, op.ID) {
 				return fail()
 			}
 		case "addRange":
-			for index := op.Index1; index <= op.Index2; index++ {
-				if !insert(index, op.StartID+int64(index-op.Index1)) {
+			count := op.Index2 - op.Index1 + 1
+			if op.Index1 < 0 || op.Index1 > len(out) || count < 1 || len(out)+count > MaxFormCollectionRows || !charge(count) {
+				return fail()
+			}
+			for i := 0; i < count; i++ {
+				id := op.StartID + int64(i)
+				if seen[id] {
 					return fail()
 				}
 			}
+			out = append(out, make([]int64, count)...)
+			copy(out[op.Index1+count:], out[op.Index1:len(out)-count])
+			for i := 0; i < count; i++ {
+				id := op.StartID + int64(i)
+				out[op.Index1+i] = id
+				seen[id] = true
+				if id > next {
+					next = id
+				}
+			}
 		case "remove":
-			if op.Index >= len(out) {
+			if op.Index >= len(out) || !charge(1) {
 				return fail()
 			}
 			remove(op.Index)
@@ -644,17 +668,22 @@ func ApplyFormCollectionOperations(ids []int64, lastID int64, ops []FormCollecti
 			if op.Index2 >= len(out) {
 				return fail()
 			}
-			for index := op.Index2; index >= op.Index1; index-- {
-				remove(index)
+			count := op.Index2 - op.Index1 + 1
+			if !charge(count) {
+				return fail()
 			}
+			for index := op.Index1; index <= op.Index2; index++ {
+				delete(seen, out[index])
+			}
+			out = append(out[:op.Index1], out[op.Index2+1:]...)
 		case "swap":
-			if op.Index1 >= len(out) || op.Index2 >= len(out) {
+			if op.Index1 >= len(out) || op.Index2 >= len(out) || !charge(1) {
 				return fail()
 			}
 			out[op.Index1], out[op.Index2] = out[op.Index2], out[op.Index1]
 		case "move":
 			to := op.Index + op.Delta
-			if op.Index >= len(out) || to < 0 || to >= len(out) {
+			if op.Index >= len(out) || to < 0 || to >= len(out) || !charge(1) {
 				return fail()
 			}
 			id := out[op.Index]
@@ -663,6 +692,9 @@ func ApplyFormCollectionOperations(ids []int64, lastID int64, ops []FormCollecti
 				return fail()
 			}
 		case "clear":
+			if !charge(len(out) + 1) {
+				return fail()
+			}
 			out = nil
 			seen = map[int64]bool{}
 		}

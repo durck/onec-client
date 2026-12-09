@@ -14,7 +14,7 @@ const MaxFile = 512 * 1024
 var HTTPInterface = MustUUID("bc15bd01-10bf-413c-a856-ddc907fcd123")
 var HTTPType = MustUUID("bea56fd3-3695-49fc-bbc5-c8bc15f33d41")
 var headerName = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
-var responseLine = regexp.MustCompile(`^HTTP/(1\.[01]) ([0-9]{3})(?: [^\r\n]*)?$`)
+var responseLine = regexp.MustCompile(`^HTTP/(1\.[01]) ([1-5][0-9]{2})(?: [^\r\n]*)?$`)
 var requestLine = regexp.MustCompile(`^([A-Z]+) ([^\x00-\x20]+) HTTP/(1\.[01])$`)
 
 // The native HTTP IFile adapter disables separators inside its chunk stream.
@@ -188,8 +188,12 @@ func readFile(v any) ([]byte, error) {
 		}
 		out = append(out, b...)
 	}
-	if _, e := ParseHTTP(out, true); e != nil {
+	h, e := ParseHTTP(out, true)
+	if e != nil {
 		return nil, e
+	}
+	if h.Status < 100 {
+		return nil, errors.New("expected HTTP response PDU")
 	}
 	return out, nil
 }

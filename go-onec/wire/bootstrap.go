@@ -154,7 +154,7 @@ func ParseBootstrap(p []byte) (BootstrapResult, error) {
 				return result, bad
 			}
 			result.Target, e = ParseUUID(string(raw))
-			if e != nil {
+			if e != nil || result.Target == (UUID{}) {
 				return result, bad
 			}
 			result.HasTarget = true

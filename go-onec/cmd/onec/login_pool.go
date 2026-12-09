@@ -219,8 +219,7 @@ func executeLoginPool(ctx context.Context, cfg onec.Config, method onec.AuthMeth
 					summary.Accepted++
 				} else if r.Status == "not_accepted" {
 					summary.NotAccepted++
-				}
-				if r.Status != "accepted" && r.Status != "not_accepted" {
+				} else if r.Status != "accepted" {
 					summary.Errors++
 				}
 			}

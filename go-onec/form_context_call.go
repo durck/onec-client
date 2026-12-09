@@ -159,6 +159,9 @@ func (c *Client) CallWithContext(ctx context.Context, form Form, method string, 
 				Key any `json:"key"`
 			}{state.remoteKey})
 			if recoveryErr == nil {
+				// Discard uncommitted local edits before applying a potentially
+				// partial recovery snapshot from synchException.
+				candidate.values = append([]any(nil), state.values...)
 				recoveryErr = candidate.recover(recovery)
 			}
 			if recoveryErr == nil {

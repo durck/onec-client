@@ -190,6 +190,7 @@ func (c *Client) sendHTTP(ctx context.Context, pdu, token []byte, security bool)
 	if e != nil {
 		return wire.HTTPReply{}, e
 	}
+	defer clear(p)
 	c.httpStarted = true
 	r, e := c.connection.exchange(ctx, p)
 	if e != nil {
@@ -210,6 +211,9 @@ func (c *Client) completeHTTP(ctx context.Context, pdu []byte, r wire.HTTPReply)
 	// Public/preliminary replies can complete without constructing inner SSPI.
 	// A later login request may negotiate it for the first time. Once an inner
 	// context exists (or application login succeeded), renegotiation is rejected.
+	if c.inner != nil && !c.httpComplete {
+		return nil, errors.New("failed HTTP security negotiation cannot be restarted; close this client")
+	}
 	if c.httpComplete && (c.inner != nil || c.authenticated) {
 		if !r.SecurityComplete || len(r.Token) > 0 {
 			return nil, errors.New("unexpected HTTP security renegotiation")
@@ -231,6 +235,9 @@ func (c *Client) completeHTTP(ctx context.Context, pdu []byte, r wire.HTTPReply)
 		c.inner, e = c.cfg.SecurityFactory()
 		if e != nil {
 			return nil, e
+		}
+		if c.inner == nil {
+			return nil, errors.New("security factory returned nil context")
 		}
 		name, e := c.inner.Name()
 		if e != nil {
@@ -301,6 +308,9 @@ func (c *Client) Users(ctx context.Context) ([]string, error) {
 	}
 	if c.attempted {
 		return nil, errors.New("user listing must precede login")
+	}
+	if c.inner != nil && !c.httpComplete {
+		return nil, errors.New("failed HTTP security negotiation cannot be restarted; close this client")
 	}
 	target := strings.Replace(c.loginTarget(nil, false), "/e1cib/login?", "/e1cib/users?", 1)
 	p, e := c.pdu("GET", target, nil, "", "text/plain", "", 0)

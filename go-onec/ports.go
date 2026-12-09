@@ -239,10 +239,13 @@ func probeOnePort(parent context.Context, cfg PortProbeConfig, result PortProbeR
 		result.ElapsedMS = time.Since(start).Milliseconds()
 		return result
 	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close(); close(done) })
 	var greeting [5]byte
 	n, readErr := io.ReadFull(conn, greeting[:])
-	stop()
+	if !stop() {
+		<-done
+	}
 	_ = conn.Close()
 	switch {
 	case n == 5 && bytes.Equal(greeting[:], wire.Greeting):
@@ -328,6 +331,9 @@ func probePortRoleWith(ctx context.Context, address string, cfg Config, manager 
 	}
 	reply, err := c.exchange(ctx, p)
 	if err != nil {
+		if ctx.Err() != nil {
+			check.Outcome = "timeout_or_canceled"
+		}
 		return check
 	}
 	if manager {

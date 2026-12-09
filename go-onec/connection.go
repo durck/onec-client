@@ -26,6 +26,7 @@ type connection struct {
 	sync                bool
 	released            bool
 	securityClosed      bool
+	closeErr            error
 	rounds              int
 	sent, received      int64
 }
@@ -92,7 +93,9 @@ func (c *connection) exchange(ctx context.Context, p []byte) (out []byte, err er
 			}
 			defer clear(payload)
 		}
-		if e := c.send(wire.EncodeRecord(payload)); e != nil {
+		framed := wire.EncodeRecord(payload)
+		defer clear(framed)
+		if e := c.send(framed); e != nil {
 			return e
 		}
 		buf := make([]byte, 8192)
@@ -158,11 +161,13 @@ func openConnection(ctx context.Context, cfg Config, address string, kind wire.U
 // callers keep openConnection's nil-on-error contract. The optional identity is
 // checked against the exact name used in the introduction, before any dial.
 func openConnectionOwned(ctx context.Context, cfg Config, address string, kind wire.UUID, selector string, last, process wire.UUID, expectedIdentity *string) (c *connection, err error) {
-	c = &connection{cfg: cfg, sync: true}
+	c = &connection{cfg: cfg, sync: true, securityClosed: true}
 	c.decoder, _ = wire.NewDecoder(1024 * 1024)
 	defer func(owned *connection) {
 		if err != nil {
-			err = errors.Join(err, owned.closeSocket())
+			closeErr := owned.closeSocket()
+			owned.closeErr = closeErr
+			err = errors.Join(err, closeErr)
 			c = owned
 		}
 	}(c)
@@ -180,8 +185,14 @@ func openConnectionOwned(ctx context.Context, cfg Config, address string, kind w
 		}
 	}
 	c.outer, err = cfg.SecurityFactory()
+	if c.outer != nil {
+		c.securityClosed = false
+	}
 	if err != nil {
 		return nil, err
+	}
+	if c.outer == nil {
+		return nil, errors.New("security factory returned nil context")
 	}
 	name, err := c.outer.Name()
 	if err != nil {
@@ -225,6 +236,7 @@ func openConnectionOwned(ctx context.Context, cfg Config, address string, kind w
 		if e != nil {
 			return wire.BootstrapResult{}, e
 		}
+		defer clear(p)
 		r, e := c.exchange(ctx, p)
 		if e != nil {
 			return wire.BootstrapResult{}, e

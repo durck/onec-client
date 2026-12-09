@@ -29,10 +29,16 @@ type descriptor struct {
 	Version, Count uint32
 	Buffers        *secBuffer
 }
+// Negotiate flags: ISC_REQ_MUTUAL_AUTH (0x02) | ISC_REQ_CONFIDENTIALITY (0x10) |
+// ISC_REQ_ALLOCATE_MEMORY (0x100). ISC_REQ_DELEGATE (0x01) is intentionally
+// excluded so an unauthenticated peer cannot obtain a forwarded Kerberos TGT.
+const sspiContextFlags = 0x112
+
 type context struct {
 	credentials, context               handle
 	hasCredentials, hasContext, closed bool
-	established                        bool
+	started, established               bool
+	target                             string
 }
 
 // Mechanism queries the negotiated package after completion; an offered
@@ -52,6 +58,7 @@ func (c *context) Mechanism() (string, error) {
 		State   uint32
 	}
 	s, _, _ := queryContext.Call(uintptr(unsafe.Pointer(&c.context)), 12, uintptr(unsafe.Pointer(&result)))
+	runtime.KeepAlive(c)
 	if uint32(s) != 0 {
 		return "", statusError("negotiated package", s)
 	}
@@ -77,6 +84,7 @@ func New() (Context, error) {
 	var expiry int64
 	s, _, _ := acquire.Call(0, uintptr(unsafe.Pointer(name)), 2, 0, 0, 0, 0, uintptr(unsafe.Pointer(&c.credentials)), uintptr(unsafe.Pointer(&expiry)))
 	runtime.KeepAlive(name)
+	runtime.KeepAlive(c)
 	if uint32(s) != 0 {
 		return nil, statusError("acquire", s)
 	}
@@ -89,6 +97,7 @@ func (c *context) Name() (string, error) {
 	}
 	var p *uint16
 	s, _, _ := query.Call(uintptr(unsafe.Pointer(&c.credentials)), 1, uintptr(unsafe.Pointer(&p)))
+	runtime.KeepAlive(c)
 	if uint32(s) != 0 {
 		return "", statusError("credential name", s)
 	}
@@ -98,9 +107,26 @@ func (c *context) Name() (string, error) {
 	defer freeBuffer.Call(uintptr(unsafe.Pointer(p)))
 	return windows.UTF16PtrToString(p), nil
 }
-func (c *context) Step(target string, input []byte) ([]byte, bool, error) {
+func (c *context) Step(target string, input []byte) (out []byte, complete bool, err error) {
 	if c.closed {
 		return nil, false, errors.New("SSPI is closed")
+	}
+	defer func() {
+		if err != nil {
+			clear(out)
+			out = nil
+			complete = false
+			err = errors.Join(err, c.Close())
+		}
+	}()
+	if c.established {
+		return nil, false, errors.New("SSPI exchange is already complete")
+	}
+	if target == "" || len(target) > 65535 || (c.started && target != c.target) {
+		return nil, false, errors.New("invalid or changed SSPI target")
+	}
+	if !c.started && len(input) != 0 {
+		return nil, false, errors.New("SSPI initial input must be empty")
 	}
 	if len(input) > 65535 {
 		return nil, false, errors.New("SSPI token limit")
@@ -124,21 +150,24 @@ func (c *context) Step(target string, input []byte) ([]byte, bool, error) {
 	od := descriptor{Count: 1, Buffers: &ob}
 	var attrs uint32
 	var expiry int64
-	// Same native flags as the reference, plus OS-managed output allocation.
-	s, _, _ := initialize.Call(uintptr(unsafe.Pointer(&c.credentials)), old, uintptr(unsafe.Pointer(spn)), 0x113, 0, 0x10, inptr, 0, uintptr(unsafe.Pointer(&c.context)), uintptr(unsafe.Pointer(&od)), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&expiry)))
+	s, _, _ := initialize.Call(uintptr(unsafe.Pointer(&c.credentials)), old, uintptr(unsafe.Pointer(spn)), sspiContextFlags, 0, 0x10, inptr, 0, uintptr(unsafe.Pointer(&c.context)), uintptr(unsafe.Pointer(&od)), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&expiry)))
 	runtime.KeepAlive(input)
 	runtime.KeepAlive(spn)
 	runtime.KeepAlive(id)
+	runtime.KeepAlive(c)
+	defer func() {
+		if ob.Data != nil {
+			freeBuffer.Call(uintptr(ob.Data))
+		}
+	}()
 	code := uint32(s)
-	if ob.Data != nil {
-		defer freeBuffer.Call(uintptr(ob.Data))
-	}
 	if code&0x80000000 != 0 {
 		return nil, false, statusError("initialize", s)
 	}
 	c.hasContext = true
 	if code == 0x90313 || code == 0x90314 {
 		st, _, _ := completeToken.Call(uintptr(unsafe.Pointer(&c.context)), uintptr(unsafe.Pointer(&od)))
+		runtime.KeepAlive(c)
 		if uint32(st) != 0 {
 			return nil, false, statusError("complete token", st)
 		}
@@ -146,14 +175,13 @@ func (c *context) Step(target string, input []byte) ([]byte, bool, error) {
 	if code != 0 && code != 0x90312 && code != 0x90313 && code != 0x90314 {
 		return nil, false, statusError("unexpected status", s)
 	}
-	if ob.Size > 65535 || ob.Size > 0 && ob.Data == nil {
+	if od.Version != 0 || od.Count != 1 || od.Buffers != &ob || ob.Type != 2 || ob.Size > 65535 || (ob.Size > 0 && ob.Data == nil) {
 		return nil, false, errors.New("invalid SSPI output buffer")
 	}
-	var out []byte
 	if ob.Size > 0 {
 		out = append([]byte(nil), unsafe.Slice((*byte)(ob.Data), int(ob.Size))...)
 	}
-	c.established = code == 0 || code == 0x90313
+	c.started, c.target, c.established = true, target, code == 0 || code == 0x90313
 	return out, c.established, nil
 }
 func (c *context) Close() error {
@@ -164,6 +192,7 @@ func (c *context) Close() error {
 	var errs []error
 	if c.hasContext {
 		s, _, _ := deleteContext.Call(uintptr(unsafe.Pointer(&c.context)))
+		runtime.KeepAlive(c)
 		if uint32(s) != 0 {
 			errs = append(errs, statusError("delete context", s))
 		}
@@ -171,6 +200,7 @@ func (c *context) Close() error {
 	}
 	if c.hasCredentials {
 		s, _, _ := freeCredentials.Call(uintptr(unsafe.Pointer(&c.credentials)))
+		runtime.KeepAlive(c)
 		if uint32(s) != 0 {
 			errs = append(errs, statusError("free credentials", s))
 		}

@@ -289,9 +289,13 @@ func (c *Client) receiveServerKey(packet []byte) (Step, error) {
 	if e != nil {
 		return Step{}, e
 	}
-	body := append(b8(noise), b32(c.password)...)
+	pwdPart := b32(c.password)
+	defer clear(pwdPart)
+	body := append(b8(noise), pwdPart...)
 	defer clear(body)
-	encrypted, e = encrypt(rs, addCRC(body), messageIV, c.rng)
+	withCRC := addCRC(body)
+	defer clear(withCRC)
+	encrypted, e = encrypt(rs, withCRC, messageIV, c.rng)
 	if e != nil {
 		return Step{}, e
 	}
@@ -339,9 +343,13 @@ func (c *Client) receiveV1(packet []byte) (Step, error) {
 		return Step{}, errors.New("invalid or ambiguous V1 server challenge")
 	}
 	defer clear(noise)
-	body := append(b32(c.password), b8(noise)...)
+	pwdPart := b32(c.password)
+	defer clear(pwdPart)
+	body := append(pwdPart, b8(noise)...)
 	defer clear(body)
-	encrypted, e := encrypt(rs, addCRC(body), messageIV, c.rng)
+	withCRC := addCRC(body)
+	defer clear(withCRC)
+	encrypted, e := encrypt(rs, withCRC, messageIV, c.rng)
 	if e != nil {
 		clear(rs)
 		return Step{}, e

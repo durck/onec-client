@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"strings"
 )
 
@@ -20,7 +19,45 @@ type BasicResult struct {
 	ResponseBytes             int  `json:"response_bytes"`
 }
 
-var basicChallenge = regexp.MustCompile(`(?i)(?:^|,)\s*Basic(?:\s|$)`)
+// hasBasicChallenge checks RFC 9110 WWW-Authenticate headers for a Basic
+// auth-scheme while ignoring quoted parameter values such as Digest realms.
+func hasBasicChallenge(header string) bool {
+	inQuotes := false
+	escaped := false
+	start := 0
+	checkSegment := func(seg string) bool {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			return false
+		}
+		i := 0
+		for i < len(seg) && seg[i] != ' ' && seg[i] != '\t' && seg[i] != '=' {
+			i++
+		}
+		token := seg[:i]
+		rest := strings.TrimLeft(seg[i:], " \t")
+		if strings.HasPrefix(rest, "=") {
+			return false
+		}
+		return strings.EqualFold(token, "Basic")
+	}
+	for i := 0; i < len(header); i++ {
+		switch {
+		case escaped:
+			escaped = false
+		case inQuotes && header[i] == '\\':
+			escaped = true
+		case header[i] == '"':
+			inQuotes = !inQuotes
+		case !inQuotes && header[i] == ',':
+			if checkSegment(header[start:i]) {
+				return true
+			}
+			start = i + 1
+		}
+	}
+	return checkSegment(header[start:])
+}
 
 // ValidateBasicResource restricts the check to known description/root requests.
 // Business service methods, entity queries and SOAP operations are not called.
@@ -62,7 +99,11 @@ func CheckBasic(ctx context.Context, cfg Config, credentials Credentials, resour
 	// later 2xx look like verification of the supplied password.
 	c.http.Jar = nil
 	u, _ := url.Parse(resource)
-	r, err := c.request(ctx, "basic challenge", "GET", u.Path, u.Query(), nil, false, "")
+	base := c.publication
+	if base == nil {
+		base = c.base
+	}
+	r, err := c.requestWithBase(ctx, base, "basic challenge", "GET", u.Path, u.RawQuery, nil, false, "", false)
 	if err != nil {
 		return result, err
 	}
@@ -78,16 +119,21 @@ func CheckBasic(ctx context.Context, cfg Config, credentials Credentials, resour
 	}
 	matched := false
 	for _, h := range r.header.Values("WWW-Authenticate") {
-		if basicChallenge.MatchString(h) {
+		if hasBasicChallenge(h) {
 			matched = true
 		}
 	}
 	if !matched {
 		return result, &Error{Operation: "basic challenge", Kind: "basic_not_offered", Status: r.status}
 	}
-	header := "Basic " + base64.StdEncoding.EncodeToString([]byte(credentials.Username+":"+credentials.Password))
+	rawCred := make([]byte, 0, len(credentials.Username)+1+len(credentials.Password))
+	rawCred = append(rawCred, credentials.Username...)
+	rawCred = append(rawCred, ':')
+	rawCred = append(rawCred, credentials.Password...)
+	header := "Basic " + base64.StdEncoding.EncodeToString(rawCred)
+	clear(rawCred)
 	result.CredentialsSubmitted = true
-	r, err = c.request(ctx, "basic authentication", "GET", u.Path, u.Query(), nil, false, header)
+	r, err = c.requestWithBase(ctx, base, "basic authentication", "GET", u.Path, u.RawQuery, nil, false, header, false)
 	header = ""
 	if err != nil {
 		return result, err

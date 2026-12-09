@@ -16,6 +16,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"golang.org/x/term"
@@ -101,23 +102,27 @@ func parseCommandFlags(f *flag.FlagSet, args []string) (bool, error) {
 	return false, nil
 }
 
+func commandSignalContext() (context.Context, context.CancelFunc) {
+	return signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+}
+
 func (o *commandOptions) config(login bool) (onec.Config, error) {
 	if o.timeout <= 0 {
-		return onec.Config{}, errors.New("timeout must be positive")
+		return onec.Config{}, cliUsage(errors.New("timeout must be positive"))
 	}
 	switch onec.AuthMethod(o.auth) {
 	case onec.WindowsAuth, onec.LegacyAuth, onec.PasswordV1, onec.PasswordV2, onec.PasswordV3:
 	default:
-		return onec.Config{}, errors.New("unsupported authentication method")
+		return onec.Config{}, cliUsage(errors.New("unsupported authentication method"))
 	}
 	if o.auth == "windows" && (o.user != "" || o.passwordStdin) {
-		return onec.Config{}, errors.New("Windows authentication cannot be combined with password input")
+		return onec.Config{}, cliUsage(errors.New("Windows authentication cannot be combined with password input"))
 	}
 	if o.passwordStdin && o.user == "" {
-		return onec.Config{}, errors.New("--password-stdin requires --user")
+		return onec.Config{}, cliUsage(errors.New("--password-stdin requires --user"))
 	}
 	if !login && (o.user != "" || o.passwordStdin) {
-		return onec.Config{}, errors.New("this command does not submit infobase credentials")
+		return onec.Config{}, cliUsage(errors.New("this command does not submit infobase credentials"))
 	}
 	application := o.application
 	if application == "" {
@@ -137,32 +142,35 @@ func (o *commandOptions) config(login bool) (onec.Config, error) {
 			return cfg, cliUsage(errors.New("SOCKS5 does not support file-backed Kerberos/KDC traffic; choose a supported native authentication provider explicitly"))
 		}
 		if o.auth != "windows" {
-			return cfg, errors.New("ticket-file mode requires --auth windows")
+			return cfg, cliUsage(errors.New("ticket-file mode requires --auth windows"))
 		}
 		cfg.Kerberos = &ticketauth.Options{File: o.ticketFile, SPN: o.kerberosSPN, KDC: o.kdc}
 	}
 	if o.ntlm != "" || o.ntlmDomain != "" || o.ntlmUser != "" || o.ntlmSecretStdin {
 		if (o.ntlm != "password" && o.ntlm != "hash") || o.auth != "windows" || cfg.Kerberos != nil {
-			return cfg, errors.New("--ntlm password|hash requires --auth windows and cannot be combined with ticket-file mode")
+			return cfg, cliUsage(errors.New("--ntlm password|hash requires --auth windows and cannot be combined with ticket-file mode"))
 		}
 		if err := ntlmauth.ValidateIdentity(ntlmauth.Identity{Domain: o.ntlmDomain, User: o.ntlmUser}); err != nil {
-			return cfg, err
+			return cfg, cliUsage(err)
 		}
 	}
 	if o.transport != "auto" && o.transport != "anonymous" && o.transport != "windows" && o.transport != "" {
-		return cfg, errors.New("transport must be auto, anonymous or windows")
+		return cfg, cliUsage(errors.New("transport must be auto, anonymous or windows"))
 	}
 	if cfg.Kerberos != nil || o.ntlm != "" {
 		if o.transport != "auto" && o.transport != "" {
-			return cfg, errors.New("explicit NTLM/Kerberos cannot be combined with a transport identity selector")
+			return cfg, cliUsage(errors.New("explicit NTLM/Kerberos cannot be combined with a transport identity selector"))
 		}
 	} else if o.transportIdentity() == "anonymous" {
 		if login && o.auth == "windows" {
-			return cfg, errors.New("Windows infobase login requires Windows transport or an explicit NTLM/Kerberos provider")
+			return cfg, cliUsage(errors.New("Windows infobase login requires Windows transport or an explicit NTLM/Kerberos provider"))
 		}
 		cfg.SecurityFactory = security.NewAnonymous
 	}
-	return cfg, onec.ValidateConfig(cfg)
+	if err := onec.ValidateConfig(cfg); err != nil {
+		return cfg, cliUsage(err)
+	}
+	return cfg, nil
 }
 
 func (o *commandOptions) transportIdentity() string {
@@ -243,13 +251,17 @@ func (o *commandOptions) credentials(cfg onec.Config, diagnostic io.Writer) (one
 	}
 	credentials.Username = username
 	if o.passwordStdin {
-		line, err := io.ReadAll(io.LimitReader(reader, 4097))
-		if err != nil || len(line) > 4096 {
+		line, err := io.ReadAll(io.LimitReader(reader, 4099))
+		if err != nil {
 			clear(line)
 			return onec.Credentials{}, errors.New("password input limit or read error")
 		}
-		credentials.Password = strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
+		trimmed := strings.TrimSuffix(strings.TrimSuffix(string(line), "\n"), "\r")
 		clear(line)
+		if len(trimmed) > 4096 || strings.ContainsAny(trimmed, "\r\n") {
+			return onec.Credentials{}, errors.New("password input limit or multiline input")
+		}
+		credentials.Password = trimmed
 	} else {
 		fmt.Fprint(diagnostic, "1C password: ")
 		password, err := term.ReadPassword(int(os.Stdin.Fd()))
@@ -267,7 +279,7 @@ func (o *commandOptions) credentials(cfg onec.Config, diagnostic io.Writer) (one
 // Session cleanup uses Client.Close's independent timeout even after the
 // operation context expires. Each application action is attempted only once.
 func executeCommand(cfg onec.Config, operation string, fields map[string]any, out io.Writer, action func(context.Context, *onec.Client) (any, error)) error {
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signalCtx, stop := commandSignalContext()
 	defer stop()
 	ctx, cancel := context.WithTimeout(signalCtx, cfg.Timeout)
 	defer cancel()

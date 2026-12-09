@@ -162,8 +162,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	case "api/state":
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		s.modelMu.RLock()
-		defer s.modelMu.RUnlock()
-		_, _ = w.Write(s.model)
+		body := s.model
+		s.modelMu.RUnlock()
+		_, _ = w.Write(body)
 	case "api/call":
 		s.call(w, r)
 	case "api/context-call":

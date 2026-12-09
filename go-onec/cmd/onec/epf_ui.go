@@ -9,8 +9,6 @@ import (
 	"net/http"
 	"onec"
 	"onec/internal/epfui"
-	"os"
-	"os/signal"
 	"path/filepath"
 	"strconv"
 	"time"
@@ -64,7 +62,7 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 	if err != nil {
 		return err
 	}
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signalCtx, stop := commandSignalContext()
 	defer stop()
 	lifetime, cancel := context.WithTimeout(signalCtx, *duration)
 	defer cancel()

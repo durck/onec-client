@@ -71,8 +71,10 @@ precision, and untrusted strings are escaped for terminal display.
 
 Use one spelling per option; mixing both is rejected. Boolean false uses
 `--execute=false`, not `--execute false`. Network previews do not read EPFs,
-request credentials or connect. `--timeout` bounds the operation;
-`--session-timeout` separately bounds the browser session.
+prompt for interactive credentials or connect (`login-batch` preview validates
+supplied `--users-file`/`--passwords-file` counts locally without connecting).
+`--timeout` bounds the operation; `--session-timeout` separately bounds the
+browser session.
 
 ## Tab completion
 

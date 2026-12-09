@@ -448,10 +448,21 @@ func (s *formContext) view() FormContextState {
 	query := cloneContextMap(s.query)
 	query["props"] = map[string]any{"v": s.values}
 	snapshot, _ := decodeFormSnapshot(query, s.elements, s.metadata, s.layout)
-	if s.undefinedValues > 0 {
-		snapshot.Warnings = append(snapshot.Warnings, "Bare undefined metadata values were normalized to null; their semantics are not interpreted.")
+	warnings := []string{
+		"Bounded server context; client BSL, change handlers, validation, and command handlers are not executed.",
+		"Presentation is simplified; layout, formatting, and conditional appearance are not reproduced.",
 	}
-	snapshot.Warnings = []string{"Bounded server context; client BSL, change handlers, validation, and command handlers are not executed.", "Presentation is simplified; layout, formatting, and conditional appearance are not reproduced."}
+	for _, w := range snapshot.Warnings {
+		if w == "Read-only form snapshot; no client BSL or command handlers are executed." ||
+			w == "Presentation is simplified; layout, formatting, and conditional appearance are not reproduced." {
+			continue
+		}
+		warnings = append(warnings, w)
+	}
+	if s.undefinedValues > 0 {
+		warnings = append(warnings, "Bare undefined metadata values were normalized to null; their semantics are not interpreted.")
+	}
+	snapshot.Warnings = warnings
 	snapshot.ReadOnly = !s.usable || len(s.editable) == 0
 	var update func([]FormElementSnapshot)
 	update = func(elements []FormElementSnapshot) {
@@ -561,7 +572,11 @@ func (s *formContext) apply(doc map[string]any) (Value, error) {
 		if err := contextUnsupported(pchs, map[string]bool{"structure": true, "sinDesc": true, "sin": true, "seq": true}); err != nil {
 			return result, err
 		}
-		if raw, exists := pchs["structure"]; exists {
+		_, hasStructure := pchs["structure"]
+		_, hasSinDesc := pchs["sinDesc"]
+		_, hasSin := pchs["sin"]
+		_, hasSeq := pchs["seq"]
+		if hasStructure || hasSinDesc || hasSin || hasSeq {
 			sinDesc, err := contextNumber(pchs["sinDesc"])
 			if err != nil {
 				return result, err
@@ -577,11 +592,13 @@ func (s *formContext) apply(doc map[string]any) (Value, error) {
 			if sinDesc != s.sinDesc || sin != s.sin || seq < s.seq {
 				return result, errors.New("context acknowledgement counter mismatch; context retired")
 			}
-			values, err := contextValues(raw, s.fields, s.values, false)
-			if err != nil {
-				return result, err
+			if hasStructure {
+				values, err := contextValues(pchs["structure"], s.fields, s.values, false)
+				if err != nil {
+					return result, err
+				}
+				s.values = values
 			}
-			s.values = values
 			s.seq = seq
 		}
 	}

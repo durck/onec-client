@@ -80,7 +80,7 @@ func walkValues(xs []any, r *RPC, issues *[]Issue) {
 				if len(r.Files) == maxFiles {
 					r.FilesOmitted++
 					// Emit the bound once; traversal can still find security blobs.
-					if len(*issues) == 0 || (*issues)[len(*issues)-1].Code != "http_file_limit" {
+					if r.FilesOmitted == 1 {
 						addRecordIssue(r, issues, Issue{"http_file", "http_file_limit", int64(summarizeValue(v).Offset)})
 					}
 					continue
@@ -193,7 +193,18 @@ func isHTTPReplyCandidate(top []any) bool {
 		return false
 	}
 	x, ok := wire.List(top[0], -1)
-	return ok && len(x) >= 5 && wire.IsNumber(x[0], 1) && wire.IsNumber(x[4], 3)
+	if !ok || len(x) < 5 || !wire.IsNumber(x[0], 1) || !wire.IsNumber(x[4], 3) {
+		return false
+	}
+	if file, ok := wire.List(x[3], -1); ok && len(file) >= 2 && wire.IsString(file[0], "#") && wire.IsGUID(file[1], wire.HTTPType) {
+		return true
+	}
+	if len(x) >= 8 {
+		if blob, ok := wire.List(x[7], -1); ok && len(blob) >= 2 && wire.IsString(blob[0], "#") && wire.IsGUID(blob[1], wire.BlobType) {
+			return true
+		}
+	}
+	return len(x) == 11 && wire.IsNumber(x[2], 1) && wire.IsNumber(x[5], 0) && wire.IsNumber(x[6], 2) && wire.IsNumber(x[8], 2) && wire.IsNumber(x[10], 0)
 }
 
 func inspectFile(x []any) (File, string) {

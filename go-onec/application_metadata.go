@@ -28,14 +28,11 @@ func metadataSelector(value string) (string, error) {
 
 func applicationMetadataXML(h *wire.HTTP) (applicationMetadata, error) {
 	var out applicationMetadata
-	if err := applicationXML(h); err != nil {
-		return out, err
-	}
-	b, err := decodeBody(h, wire.MaxFile)
+	b, err := decodeApplicationXML(h)
 	if err != nil {
 		return out, err
 	}
-	d := xml.NewDecoder(bytes.NewReader(bytes.TrimPrefix(b, []byte{239, 187, 191})))
+	d := xml.NewDecoder(bytes.NewReader(b))
 	depth := 0
 	active := ""
 	seen := map[string]bool{}

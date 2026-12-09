@@ -42,7 +42,7 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		return webCompletion(args[1:], out)
 	}
 	if args[0] != "enum" {
-		return webUsage(errors.New("use onec web enum or onec web completion"))
+		return webUsage(errors.New("use onec web enum, login, basic-check or completion"))
 	}
 	f := flag.NewFlagSet("onec web enum", flag.ContinueOnError)
 	f.SetOutput(diagnostic)
@@ -93,7 +93,6 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		if err != nil {
 			return err
 		}
-		defer file.Close()
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -102,7 +101,7 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		operationErr = errors.Join(operationErr, webprobe.Compare(&report, baseline))
 	}
 	if file != nil {
-		operationErr = errors.Join(operationErr, json.NewEncoder(file).Encode(report), file.Sync())
+		operationErr = errors.Join(operationErr, json.NewEncoder(file).Encode(report), file.Sync(), file.Close())
 	}
 	if jsonOutput || wantsJSON(out) {
 		operationErr = errors.Join(operationErr, json.NewEncoder(out).Encode(report))
@@ -161,14 +160,14 @@ func writeWebReport(out io.Writer, r webprobe.Report) error {
 		}
 		if len(x.Summary) > 0 {
 			data, _ := json.Marshal(x.Summary)
-			fmt.Fprintf(&b, "%s: %s\n", x.Request.ID, data)
+			fmt.Fprintf(&b, "%s: %s\n", x.Request.ID, terminalText(string(data)))
 		}
 		if x.Error != "" {
-			fmt.Fprintf(&b, "ERROR [%s]: %q\n", x.Request.ID, x.Error)
+			fmt.Fprintf(&b, "ERROR [%s]: %q\n", x.Request.ID, terminalText(x.Error))
 		}
 	}
 	for _, f := range r.Findings {
-		fmt.Fprintf(&b, "%s %s [%s]: %s\n", strings.ToUpper(f.Severity), f.Code, f.Endpoint, f.Message)
+		fmt.Fprintf(&b, "%s %s [%s]: %s\n", strings.ToUpper(f.Severity), f.Code, terminalText(f.Endpoint), terminalText(f.Message))
 	}
 	fmt.Fprintln(&b, "Findings are observations, not vulnerability verdicts. HTTP 401/403 does not establish whether a service exists.")
 	_, err := io.WriteString(out, b.String())

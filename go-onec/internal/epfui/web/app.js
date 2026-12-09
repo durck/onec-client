@@ -36,7 +36,7 @@ async function api(path, body) {
   }
   return response.json();
 }
-function valueText(value) { if (!value) return 'Значение не поддерживается'; return typeof value.value === 'string' ? value.value : JSON.stringify(value.value); }
+function valueText(value) { if (!value) return 'Значение не поддерживается'; if (value.value === undefined) return ''; return typeof value.value === 'string' ? value.value : JSON.stringify(value.value); }
 function setStatus(text, state = '') {
   $('status').textContent = text;
   $('status').className = 'status' + (state ? ' ' + state : '');

@@ -11,7 +11,6 @@ import (
 	"onec"
 	"onec/wire"
 	"os"
-	"os/signal"
 	"strings"
 	"time"
 )
@@ -301,7 +300,7 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 		return errors.New("could not read local acceptance credentials")
 	}
 	defer func() { credentials = onec.Credentials{} }()
-	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, cancel := commandSignalContext()
 	defer cancel()
 	var results []authCheckResult
 	emit := func(r authCheckResult) error {
@@ -395,6 +394,9 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 		"legacy_reuse_checked":             reuseChecked, "parallel_login_cases": parallelCases}
 	if err := encoder.Encode(summary); err != nil {
 		return errors.New("cannot write acceptance summary")
+	}
+	if err := report.Sync(); err != nil {
+		return errors.New("acceptance report sync failed")
 	}
 	if !allPassed {
 		return errors.New("acceptance has unresolved cases; inspect the sanitized report")

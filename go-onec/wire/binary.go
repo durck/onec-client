@@ -123,7 +123,12 @@ func DecodeAtoms(p []byte) ([]Atom, error) {
 		case code >= 23 && code <= 25:
 			// Native ListStream lengths count UTF-16 code units. The long
 			// variant has an eight-byte length, not a four-byte length.
-			width := map[byte]int{23: 1, 24: 2, 25: 8}[code]
+			width := 1
+			if code == 24 {
+				width = 2
+			} else if code == 25 {
+				width = 8
+			}
 			b, e := take(width)
 			if e != nil {
 				return nil, e

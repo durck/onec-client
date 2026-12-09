@@ -316,7 +316,7 @@ func wizardCommand(args []string, platform string) string {
 	words := []string{"onec"}
 	for _, arg := range args {
 		if arg != "" && !strings.ContainsFunc(arg, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-_=.,:/\\", r)
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-_=.:/\\", r)
 		}) {
 			words = append(words, arg)
 			continue

@@ -1,0 +1,79 @@
+package webauth
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestServerExceptionDeepNestingLinearTime(t *testing.T) {
+	const depth = 2000
+	var b strings.Builder
+	for i := 0; i < depth; i++ {
+		b.WriteString(`{"clsid":"580392E6-BA49-4280-AC67-FCD6F2180121","inner":`)
+	}
+	b.WriteString(`{"seanceID":"11111111-1111-4111-8111-111111111111"}`)
+	for i := 0; i < depth; i++ {
+		b.WriteByte('}')
+	}
+	payload := []byte(b.String())
+
+	start := time.Now()
+	var ex serverException
+	if err := json.Unmarshal(payload, &ex); err != nil {
+		t.Fatal(err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("deep exception unmarshal took too long: %v", elapsed)
+	}
+	levels := 0
+	for cur := &ex; cur != nil; cur = cur.Inner {
+		levels++
+	}
+	if levels > maxExceptionDepth {
+		t.Fatalf("decoded %d levels, want <= %d", levels, maxExceptionDepth)
+	}
+}
+
+func TestServerExceptionExactSeanceIDCase(t *testing.T) {
+	var ex serverException
+	raw := []byte(`{"clsid":"580392E6-BA49-4280-AC67-FCD6F2180121","seanceid":"2fa-id","inner":{"seanceID":"11111111-1111-4111-8111-111111111111"}}`)
+	if err := json.Unmarshal(raw, &ex); err != nil {
+		t.Fatal(err)
+	}
+	if ex.Session != "" {
+		t.Fatalf("lowercase seanceid populated Session: %q", ex.Session)
+	}
+	if ex.Inner == nil || ex.Inner.Session != "11111111-1111-4111-8111-111111111111" {
+		t.Fatalf("inner exact seanceID lost: %+v", ex.Inner)
+	}
+}
+
+func TestHasBasicChallengeIgnoresQuotedParams(t *testing.T) {
+	if hasBasicChallenge(`Digest realm="foo, Basic bar", qop="auth"`) {
+		t.Fatal("quoted Basic inside Digest realm matched as Basic challenge")
+	}
+	if !hasBasicChallenge(`Digest realm="foo, bar", Basic realm="1C"`) {
+		t.Fatal("second Basic challenge not recognized")
+	}
+	if !hasBasicChallenge(`Basic`) {
+		t.Fatal("bare Basic challenge not recognized")
+	}
+}
+
+func TestAcceptApplicationStateBoundaries(t *testing.T) {
+	c := &Client{session: "11111111-1111-4111-8111-111111111111"}
+	body := []byte(`{"#application":"1C","response":{"user":"u","config":"demo","passwordRequirementsComplianceStatus":2}}`)
+	res, err := c.acceptApplication(response{status: 200, body: body}, LoginResult{CredentialsSubmitted: true})
+	if err == nil || c.authenticated || res.Authenticated || res.ApplicationReady {
+		t.Fatalf("password_change_required left client authenticated: res=%+v auth=%v err=%v", res, c.authenticated, err)
+	}
+
+	c2 := &Client{session: "11111111-1111-4111-8111-111111111111"}
+	okBody := []byte(`{"#application":"1C","response":{"user":"u","config":"demo","passwordRequirementsComplianceStatus":0}}`)
+	res2, err := c2.acceptApplication(response{status: 200, body: okBody}, LoginResult{CredentialsSubmitted: false, AuthenticationNotRequired: true})
+	if err != nil || res2.Authenticated || !res2.AuthenticationNotRequired || !res2.ApplicationReady || !c2.authenticated {
+		t.Fatalf("anonymous prelogin state mismatch: res=%+v auth=%v err=%v", res2, c2.authenticated, err)
+	}
+}

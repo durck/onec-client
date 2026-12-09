@@ -180,13 +180,18 @@ func responseJSON(h *wire.HTTP) (map[string]any, error) {
 	return strictJSON(b)
 }
 func applicationXML(h *wire.HTTP) error {
+	_, err := decodeApplicationXML(h)
+	return err
+}
+
+func decodeApplicationXML(h *wire.HTTP) ([]byte, error) {
 	b, e := decodeBody(h, wire.MaxFile)
 	if e != nil {
-		return e
+		return nil, e
 	}
 	b = bytes.TrimPrefix(b, []byte{239, 187, 191})
 	if bytes.Contains(b, []byte("<!")) {
-		return errors.New("unsupported application XML declarations")
+		return nil, errors.New("unsupported application XML declarations")
 	}
 	d := xml.NewDecoder(bytes.NewReader(b))
 	depth := 0
@@ -199,18 +204,18 @@ func applicationXML(h *wire.HTTP) error {
 			break
 		}
 		if e != nil {
-			return errors.New("invalid application XML")
+			return nil, errors.New("invalid application XML")
 		}
 		switch x := token.(type) {
 		case xml.StartElement:
 			depth++
 			if depth > 64 {
-				return errors.New("application XML depth limit")
+				return nil, errors.New("application XML depth limit")
 			}
 			if depth == 1 {
 				roots++
 				if x.Name.Space != "http://v8.1c.ru/8.2/mngsrv/ws" || x.Name.Local != "response" {
-					return errors.New("unexpected application XML root")
+					return nil, errors.New("unexpected application XML root")
 				}
 			}
 			if depth == 2 && x.Name.Space == core {
@@ -220,19 +225,19 @@ func applicationXML(h *wire.HTTP) error {
 			depth--
 		case xml.CharData:
 			if depth == 0 && strings.TrimSpace(string(x)) != "" {
-				return errors.New("application XML trailing data")
+				return nil, errors.New("application XML trailing data")
 			}
 		}
 	}
 	if roots != 1 || depth != 0 {
-		return errors.New("incomplete application XML")
+		return nil, errors.New("incomplete application XML")
 	}
 	for _, name := range []string{"infoBaseInstanceID", "config", "user", "seance"} {
 		if !children[name] {
-			return errors.New("incomplete application metadata")
+			return nil, errors.New("incomplete application metadata")
 		}
 	}
-	return nil
+	return b, nil
 }
 
 // StatusError exposes only an operation name and status, never server bodies.

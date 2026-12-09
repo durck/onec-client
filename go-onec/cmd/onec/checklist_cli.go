@@ -12,7 +12,6 @@ import (
 	"onec"
 	"onec/internal/security"
 	"os"
-	"os/signal"
 	"path/filepath"
 	"strings"
 	"time"
@@ -249,7 +248,7 @@ func runChecklistWith(args []string, out, diagnostic io.Writer, deps checklistDe
 	if err != nil {
 		return errors.New("cannot create report file; choose a new path in an existing writable directory")
 	}
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signalCtx, stop := commandSignalContext()
 	defer stop()
 	ctx, cancel := context.WithTimeout(signalCtx, o.TotalTimeout)
 	defer cancel()

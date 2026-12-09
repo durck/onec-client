@@ -108,7 +108,7 @@ func (c *anonymousContext) Step(target string, input []byte) (out []byte, comple
 	od := descriptor{Count: 1, Buffers: &ob}
 	var attrs uint32
 	var expiry int64
-	s, _, _ := initialize.Call(uintptr(unsafe.Pointer(&c.credentials)), old, uintptr(unsafe.Pointer(spn)), 0x113|anonymousNullSession, 0, 0x10, inptr, 0, uintptr(unsafe.Pointer(&c.context.context)), uintptr(unsafe.Pointer(&od)), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&expiry)))
+	s, _, _ := initialize.Call(uintptr(unsafe.Pointer(&c.credentials)), old, uintptr(unsafe.Pointer(spn)), sspiContextFlags|anonymousNullSession, 0, 0x10, inptr, 0, uintptr(unsafe.Pointer(&c.context.context)), uintptr(unsafe.Pointer(&od)), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&expiry)))
 	runtime.KeepAlive(input)
 	runtime.KeepAlive(spn)
 	runtime.KeepAlive(id)

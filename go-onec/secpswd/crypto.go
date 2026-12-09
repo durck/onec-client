@@ -117,6 +117,7 @@ func decrypt(key, encrypted, iv []byte) ([]byte, error) {
 		clear(out)
 		return nil, errors.New("invalid random padding length")
 	}
+	clear(out[len(out)-n:])
 	return out[:len(out)-n], nil
 }
 
@@ -155,6 +156,7 @@ func PasswordHash(password string, mode int, salt []byte, sensitive bool) (strin
 			return "", e
 		}
 	}
+	defer clear(digest)
 	return base64.StdEncoding.EncodeToString(digest), nil
 }
 func PasswordKey(password string, mode int, salt []byte, sensitive bool) ([]byte, error) {

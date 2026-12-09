@@ -100,6 +100,9 @@ func completionCandidates(words []string, current string) []string {
 		values["auth"] = []string{"legacy", "v1", "v2", "v3"}
 	}
 	for i := 0; i < len(words); i++ {
+		if !strings.HasPrefix(words[i], "-") {
+			continue
+		}
 		name, _, equal := strings.Cut(strings.TrimLeft(words[i], "-"), "=")
 		option := f.Lookup(name)
 		if option == nil || equal {

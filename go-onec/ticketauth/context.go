@@ -109,7 +109,7 @@ func usable(e entry, now time.Time) bool {
 	return !now.Before(e.start) && now.Before(e.end) && e.flags.At(7) == 0
 }
 func (c *Context) Name() (string, error) {
-	if c.state == 3 {
+	if c == nil || c.state == 3 || c.selected < 0 || c.selected >= len(c.entries) {
 		return "", errors.New("Kerberos context is closed")
 	}
 	return identity(c.entries[c.selected]), nil

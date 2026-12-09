@@ -46,10 +46,10 @@ and NTLM/Kerberos versions are distinct from platform builds.
 | `native27-n` | Request n/0 with minimum n; accept n or the higher c/2 reply |
 | `native27-c` | Request c/2 and require at least c in the initial and subsequent replies |
 
-The option is available on common native client commands, `admin` and
-`infobases`. The corresponding library field is `TransportPolicy` on `Config`,
-`AdminConfig` and `InfobaseListConfig`. Empty library values mean `plain`.
-Port probes and web commands retain their separate protocols.
+The option is available on common native client commands, `checklist`, `admin`
+and `infobases`. The corresponding library field is `TransportPolicy` on
+`Config`, `AdminConfig` and `InfobaseListConfig`. Empty library values mean
+`plain`. Port probes and web commands retain their separate protocols.
 
 The experimental subset comes from Windows x64 **8.3.27.2342**: fresh 1024-bit
 RSA/PKCS#1 v1.5, empty known-key identifier, base64 policy fields, n/c levels and

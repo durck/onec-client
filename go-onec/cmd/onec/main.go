@@ -36,6 +36,10 @@ func runCommand(args []string, out, diagnostic io.Writer) error {
 				return cliUsage(fmt.Errorf("help accepts command names only; use onec help login"))
 			}
 		}
+		if len(args) == 2 && args[1] == "help" {
+			printRootHelp(out)
+			return nil
+		}
 		topic := append([]string(nil), args[1:]...)
 		return run(append(topic, "--help"), out, diagnostic)
 	}

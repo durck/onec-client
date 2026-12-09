@@ -8,8 +8,6 @@ import (
 	"fmt"
 	"io"
 	"onec"
-	"os"
-	"os/signal"
 	"sort"
 	"strconv"
 	"strings"
@@ -100,7 +98,7 @@ func runPortsWith(args []string, out, diagnostic io.Writer, probe portProber) er
 		proxy.report(report)
 		return writePreview(out, report)
 	}
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signalCtx, stop := commandSignalContext()
 	defer stop()
 	ctx, cancel := context.WithTimeout(signalCtx, total)
 	defer cancel()
@@ -187,7 +185,7 @@ func writePortTable(out io.Writer, report onec.PortProbeReport) error {
 	if report.DNSResolution == "remote" && address == "" {
 		address = "resolved by proxy"
 	}
-	if _, err := fmt.Fprintf(out, "Host: %s; IPv4: %s; local ownership: %s\n", report.Host, address, report.LocalOwnership); err != nil {
+	if _, err := fmt.Fprintf(out, "Host: %s; IPv4: %s; local ownership: %s\n", terminalText(report.Host), terminalText(address), terminalText(report.LocalOwnership)); err != nil {
 		return err
 	}
 	w := tabwriter.NewWriter(out, 0, 4, 2, ' ', 0)
@@ -195,7 +193,7 @@ func writePortTable(out io.Writer, report onec.PortProbeReport) error {
 	for _, p := range report.Results {
 		processes, roles, details := []string{}, []string{}, []string{}
 		for _, owner := range p.LocalProcesses {
-			processes = append(processes, fmt.Sprintf("%s (%d)", owner.Name, owner.PID))
+			processes = append(processes, fmt.Sprintf("%s (%d)", terminalText(owner.Name), owner.PID))
 		}
 		for _, check := range p.RoleChecks {
 			if check.Matched {
@@ -214,7 +212,7 @@ func writePortTable(out io.Writer, report onec.PortProbeReport) error {
 		if len(roles) == 0 {
 			roles = append(roles, "unknown")
 		}
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n", p.Port, p.State, p.Protocol, strings.Join(processes, ", "), strings.Join(roles, ", "), strings.Join(details, ", "))
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\n", p.Port, terminalText(p.State), terminalText(p.Protocol), strings.Join(processes, ", "), strings.Join(roles, ", "), strings.Join(details, ", "))
 	}
 	return w.Flush()
 }

@@ -44,19 +44,55 @@ func safeLocation(s string) string {
 }
 
 // Only schemes and a bounded Basic realm are retained, never challenge tokens.
-var schemePattern = regexp.MustCompile(`(?i)(?:^|,)\s*(Basic|Digest|Negotiate|NTLM|Bearer)(?:\s|$)`)
-var realmPattern = regexp.MustCompile(`(?i)(?:^|,)\s*Basic\s+realm="([^"\\]*)"`)
+// Comma splitting ignores quoted parameter values so Digest realms cannot spoof schemes.
+var basicRealmParam = regexp.MustCompile(`(?i)^realm="([^"\\]*)"`)
 
 func authentication(headers []string) ([]string, string) {
 	set := map[string]bool{}
 	realm := ""
+	parseSegment := func(seg string) {
+		seg = strings.TrimSpace(seg)
+		if seg == "" {
+			return
+		}
+		i := 0
+		for i < len(seg) && seg[i] != ' ' && seg[i] != '\t' && seg[i] != '=' {
+			i++
+		}
+		token := seg[:i]
+		rest := strings.TrimLeft(seg[i:], " \t")
+		if strings.HasPrefix(rest, "=") {
+			return
+		}
+		scheme := strings.ToLower(token)
+		switch scheme {
+		case "basic", "digest", "negotiate", "ntlm", "bearer":
+			set[scheme] = true
+			if scheme == "basic" {
+				if m := basicRealmParam.FindStringSubmatch(rest); len(m) > 1 {
+					realm = clean(m[1], 256)
+				}
+			}
+		}
+	}
 	for _, h := range headers {
-		for _, m := range schemePattern.FindAllStringSubmatch(h, -1) {
-			set[strings.ToLower(m[1])] = true
+		inQuotes := false
+		escaped := false
+		start := 0
+		for i := 0; i < len(h); i++ {
+			switch {
+			case escaped:
+				escaped = false
+			case inQuotes && h[i] == '\\':
+				escaped = true
+			case h[i] == '"':
+				inQuotes = !inQuotes
+			case !inQuotes && h[i] == ',':
+				parseSegment(h[start:i])
+				start = i + 1
+			}
 		}
-		if m := realmPattern.FindStringSubmatch(h); len(m) > 1 {
-			realm = clean(m[1], 256)
-		}
+		parseSegment(h[start:])
 	}
 	out := []string{}
 	for s := range set {
@@ -71,7 +107,7 @@ func authMaterial(v any) bool {
 	case map[string]any:
 		for k, child := range x {
 			switch strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(k)) {
-			case "cred", "credans6", "token", "accesstoken", "refreshtoken", "idtoken", "password", "clientsecret", "sessionid", "seanceid":
+			case "cred", "credans4", "credans6", "token", "accesstoken", "refreshtoken", "idtoken", "password", "clientsecret", "sessionid", "seanceid":
 				return true
 			}
 			if authMaterial(child) {
@@ -373,7 +409,8 @@ func Compare(current *Report, baseline Report) error {
 			current.finding("warn", "baseline_changed", x.Request.ID, "Status, representation, authentication challenge, redirect or selected metadata differs from baseline")
 		}
 	}
-	if current.TLSVerificationDisabled != baseline.TLSVerificationDisabled || (current.TLS != nil && baseline.TLS != nil && current.TLS.Verified != baseline.TLS.Verified) {
+	tlsDiff := (current.TLS == nil) != (baseline.TLS == nil) || (current.TLS != nil && baseline.TLS != nil && current.TLS.Verified != baseline.TLS.Verified)
+	if current.TLSVerificationDisabled != baseline.TLSVerificationDisabled || tlsDiff {
 		current.finding("warn", "baseline_tls_changed", "", "TLS verification state differs from baseline")
 	}
 	return nil

@@ -11,7 +11,6 @@ import (
 	"net"
 	"onec"
 	"os"
-	"os/signal"
 	"strconv"
 	"strings"
 	"time"
@@ -318,11 +317,13 @@ func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
 
 	// Establish the report destination before prompting or opening a connection.
 	destination := out
+	var reportFile *os.File
 	if reportPath != "" {
 		file, err := os.OpenFile(reportPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 		if err != nil {
 			return errors.New("cannot create new report file; choose a nonexistent writable path")
 		}
+		reportFile = file
 		defer func() {
 			if e := file.Close(); e != nil {
 				resultErr = errors.Join(resultErr, errors.New("report close failed"))
@@ -381,7 +382,7 @@ func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
 		csvOut.Flush()
 		return errors.Join(err, csvOut.Error())
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	ctx, stop := commandSignalContext()
 	defer stop()
 	summary, runErr := executeLoginBatch(ctx, cfg, onec.AuthMethod(common.auth), input, interval, emit,
 		func(ctx context.Context, cfg onec.Config) (batchSession, error) {
@@ -397,6 +398,11 @@ func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
 	}
 	if err := json.NewEncoder(summaryOut).Encode(summary); err != nil {
 		return errors.Join(runErr, errors.New("cannot write batch summary"))
+	}
+	if reportFile != nil {
+		if err := reportFile.Sync(); err != nil {
+			return errors.Join(runErr, errors.New("report sync failed"))
+		}
 	}
 	return runErr
 }

@@ -327,14 +327,40 @@ func boundedAtoms(p []byte, limit int) (string, int) {
 				return "invalid_binary_atoms", start
 			}
 		case code <= 10:
-		case code == 11:
+		case code == 11 || code == 12:
 			n = 1
-		case code == 13:
+		case code == 13 || code == 14:
 			n = 2
-		case code == 15:
+		case code == 15 || code == 16 || code == 19:
 			n = 4
+		case code == 17 || code == 18 || code == 20:
+			n = 8
 		case code == 21:
 			n = 16
+		case code >= 23 && code <= 25:
+			prefix := 1
+			if code == 24 {
+				prefix = 2
+			} else if code == 25 {
+				prefix = 8
+			}
+			if prefix > len(p)-pos {
+				return "truncated_atom", start
+			}
+			var units uint64
+			switch code {
+			case 23:
+				units = uint64(p[pos])
+			case 24:
+				units = uint64(binary.LittleEndian.Uint16(p[pos:]))
+			case 25:
+				units = binary.LittleEndian.Uint64(p[pos:])
+			}
+			pos += prefix
+			if units > uint64((len(p)-pos)/2) {
+				return "truncated_atom", start
+			}
+			n = int(units) * 2
 		case code == 26 || code == 27:
 			prefix := int(code) - 25
 			if prefix > len(p)-pos {

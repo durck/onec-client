@@ -11,6 +11,7 @@ import (
 	"onec/secpswd"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 )
 
@@ -114,6 +115,7 @@ func (c *Client) Login(ctx context.Context, credentials Credentials) (result Log
 	}
 	if r.status == 200 {
 		// An anonymously accepted publication does not validate supplied credentials.
+		result.AuthenticationNotRequired = true
 		result, e = c.acceptApplication(r, result)
 		clear(r.body)
 		return result, e
@@ -134,7 +136,11 @@ func (c *Client) Login(ctx context.Context, credentials Credentials) (result Log
 	if method == "v1" {
 		codecVersion = secpswd.V1
 	}
-	codec, _ := secpswd.NewClient(codecVersion, nil)
+	maxAge := 18 * time.Second
+	if c.http != nil && c.http.Timeout > maxAge {
+		maxAge = c.http.Timeout
+	}
+	codec, _ := secpswd.NewClient(codecVersion, &secpswd.Options{MaxAge: maxAge})
 	defer codec.Close()
 	outgoing, e := codec.Start(credentials.Username, credentials.Password)
 	if e != nil {
@@ -290,8 +296,6 @@ func (c *Client) acceptApplication(r response, result LoginResult) (LoginResult,
 	if c.session == "" {
 		return result, &Error{Operation: "login", Kind: "missing_session"}
 	}
-	result.Authenticated = true
-	c.authenticated = true
 	if raw, ok := app["passwordRequirementsComplianceStatus"]; ok {
 		if json.Unmarshal(raw, &result.PasswordStatus) != nil {
 			return result, &Error{Operation: "login", Kind: "invalid_password_status"}
@@ -304,6 +308,8 @@ func (c *Client) acceptApplication(r response, result LoginResult) (LoginResult,
 	default:
 		return result, &Error{Operation: "login", Kind: "unsupported_password_status"}
 	}
+	result.Authenticated = result.CredentialsSubmitted
+	c.authenticated = true
 	result.ApplicationReady = true
 	return result, nil
 }
@@ -316,26 +322,75 @@ type serverException struct {
 	Inner   *serverException `json:"inner"`
 }
 
+const maxExceptionDepth = 16
+
 func (e *serverException) UnmarshalJSON(data []byte) error {
-	// seanceID is the application session; lowercase seanceid is a distinct
-	// second-factor identifier and must never replace the application session.
-	type plain serverException
-	var p plain
-	if err := json.Unmarshal(data, &p); err != nil {
+	decoded, err := decodeServerException(data, 0)
+	if err != nil {
 		return err
+	}
+	if decoded == nil {
+		*e = serverException{}
+		return nil
+	}
+	*e = *decoded
+	return nil
+}
+
+// decodeServerException parses each nesting level in a single pass with a hard
+// depth bound so deeply nested server exceptions cannot cause quadratic JSON
+// rescanning. Exact-case "seanceID" is enforced so lowercase "seanceid" (2FA)
+// never replaces the application session identifier.
+func decodeServerException(data []byte, depth int) (*serverException, error) {
+	if bytes.Equal(bytes.TrimSpace(data), []byte("null")) {
+		return nil, nil
 	}
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal(data, &fields); err != nil {
-		return err
+		return nil, err
 	}
-	p.Session = ""
-	if raw, ok := fields["seanceID"]; ok {
-		if err := json.Unmarshal(raw, &p.Session); err != nil {
-			return err
+	var out serverException
+	pick := func(name string) (json.RawMessage, bool) {
+		if raw, ok := fields[name]; ok {
+			return raw, true
+		}
+		for k, raw := range fields {
+			if strings.EqualFold(k, name) {
+				return raw, true
+			}
+		}
+		return nil, false
+	}
+	if raw, ok := pick("clsid"); ok {
+		if err := json.Unmarshal(raw, &out.ClassID); err != nil {
+			return nil, err
 		}
 	}
-	*e = serverException(p)
-	return nil
+	if raw, ok := pick("reason"); ok {
+		if err := json.Unmarshal(raw, &out.Reason); err != nil {
+			return nil, err
+		}
+	}
+	if raw, ok := pick("reason_2fa"); ok {
+		if err := json.Unmarshal(raw, &out.Factor); err != nil {
+			return nil, err
+		}
+	}
+	if raw, ok := fields["seanceID"]; ok {
+		if err := json.Unmarshal(raw, &out.Session); err != nil {
+			return nil, err
+		}
+	}
+	if depth+1 < maxExceptionDepth {
+		if raw, ok := pick("inner"); ok {
+			inner, err := decodeServerException(raw, depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out.Inner = inner
+		}
+	}
+	return &out, nil
 }
 
 func exceptionOf(r response) *serverException {

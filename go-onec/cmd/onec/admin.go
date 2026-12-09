@@ -10,7 +10,6 @@ import (
 	"io"
 	"onec"
 	"os"
-	"os/signal"
 	"runtime"
 	"sort"
 	"strconv"
@@ -212,7 +211,7 @@ func runAdminWithInput(args []string, out, diagnostic io.Writer, execute adminRu
 	}
 	// Prefer the longer match when passwords overlap.
 	sort.Slice(secrets, func(i, j int) bool { return len(secrets[i]) > len(secrets[j]) })
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signalCtx, stop := commandSignalContext()
 	defer stop()
 	ctx, cancel := context.WithTimeout(signalCtx, cfg.Timeout)
 	defer cancel()
@@ -333,7 +332,7 @@ func redactAdminValue(value any, secrets []string) any {
 	case map[string]any:
 		redacted := make(map[string]any, len(value))
 		for key, item := range value {
-			redacted[redactAdminText(key, secrets)] = redactAdminValue(item, secrets)
+			redacted[key] = redactAdminValue(item, secrets)
 		}
 		return redacted
 	default:

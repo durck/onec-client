@@ -166,6 +166,10 @@ func (r checklistResult) routeHost() string {
 }
 
 func (s *checklistRun) record(base checklistResult, check, status, detail string, cleanup bool) {
+	s.recordEntry(base, check, status, detail, cleanup, true)
+}
+
+func (s *checklistRun) recordEntry(base checklistResult, check, status, detail string, cleanup, countCleanup bool) {
 	base.Check, base.Status, base.Detail, base.CleanupFailed = check, status, detail, cleanup
 	s.r.Results = append(s.r.Results, base)
 	switch status {
@@ -178,7 +182,7 @@ func (s *checklistRun) record(base checklistResult, check, status, detail string
 	case "skipped":
 		s.r.Summary.Skipped++
 	}
-	if cleanup && status != "error" {
+	if cleanup && countCleanup && status != "error" {
 		s.r.Summary.Errors++
 	}
 	if s.emit != nil {
@@ -237,6 +241,9 @@ func (s *checklistRun) admin(base checklistResult, r onec.AdminRequest, check st
 	if err != nil {
 		status, detail := checklistFailure(err)
 		if !base.Attempted || checklistAdminAuthenticated(result, r) || r.ClusterAuth != nil && r.AgentAuth != nil && !result.Stats.AgentAuthenticated {
+			if status == "not_accepted" {
+				detail = "Administrative RPC request failed during inventory read or after authentication"
+			}
 			status = "error"
 		}
 		// Successfully decoded data remains usable even if final cleanup failed.
@@ -272,7 +279,9 @@ func (s *checklistRun) adminCredential(base checklistResult, r onec.AdminRequest
 	result, ok := s.admin(base, r, check+"_operation")
 	accepted := checklistAdminAuthenticated(result, r)
 	if accepted {
-		s.record(base, check, "finding", "Explicit empty credentials accepted under the selected transport identity", checklistAdminCleanup(result))
+		// Cleanup failure was already counted in s.admin(check+"_operation"); retain
+		// CleanupFailed on the finding row without double-counting Summary.Errors.
+		s.recordEntry(base, check, "finding", "Explicit empty credentials accepted under the selected transport identity", checklistAdminCleanup(result), false)
 	} else if ok {
 		s.record(base, check, "error", "Authentication success was not confirmed", false)
 	}
@@ -307,7 +316,9 @@ func (s *checklistRun) administrators(base checklistResult, agent *onec.AdminCre
 		admins, listed = values, true
 	}
 	if !listed {
-		s.record(base, scope+"_named_empty_passwords", "skipped", "Administrator list unavailable; named empty-password checks could not run", false)
+		if !s.stopped() {
+			s.record(base, scope+"_named_empty_passwords", "skipped", "Administrator list unavailable; named empty-password checks could not run", false)
+		}
 		return access
 	}
 	seen := map[string]bool{}
@@ -392,11 +403,11 @@ func (s *checklistRun) host(base checklistResult) {
 				}
 				row.Count = len(bases)
 				s.record(row, "databases", "info", "Cluster database names discovered; manager connections stay on the input target", false)
-			} else {
+			} else if !s.stopped() {
 				s.record(row, "databases", "skipped", "Cluster database inventory unavailable", false)
 			}
 		}
-	} else {
+	} else if !s.stopped() {
 		s.record(base, "clusters", "skipped", "Cluster inventory unavailable; configured worker-port discovery can still proceed", false)
 	}
 	if !s.stopped() && len(s.o.WorkerPorts) > 0 {

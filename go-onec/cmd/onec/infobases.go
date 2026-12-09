@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"io"
 	"onec"
-	"os"
-	"os/signal"
 	"time"
 )
 
@@ -59,7 +57,7 @@ func runInfobasesWith(args []string, out, diagnostic io.Writer, list infobaseLis
 		}
 		return writePreview(out, report)
 	}
-	signalCtx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+	signalCtx, stop := commandSignalContext()
 	defer stop()
 	ctx, cancel := context.WithTimeout(signalCtx, cfg.Timeout)
 	defer cancel()

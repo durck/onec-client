@@ -56,11 +56,13 @@ func (s *Server) contextCall(w http.ResponseWriter, r *http.Request) {
 	}
 	arguments, err := valueinput.Arguments(request.Arguments)
 	expected := -1
-	for _, method := range s.options.Model.Methods {
-		if method.Name == request.Method && method.Context == "server" {
+	s.modelMu.RLock()
+	for _, method := range s.modelValue.Methods {
+		if method.Name == request.Method && method.Context == "server" && method.Exported && method.Kind == "function" {
 			expected = method.ParameterCount
 		}
 	}
+	s.modelMu.RUnlock()
 	if err != nil || len(arguments) != expected {
 		writeJSON(w, 400, map[string]any{"error": "Invalid function arguments or argument count.", "submitted": false})
 		return
@@ -107,15 +109,29 @@ func (s *Server) contextCall(w http.ResponseWriter, r *http.Request) {
 	}
 	// Publishing a new revision is part of the response contract. Keep state
 	// updates atomic so another tab sees either the old or complete new model.
+	publishedState := result.State
+	hasState := result.State.Profile != "" || result.State.Revision != 0
 	s.modelMu.Lock()
 	next := s.modelValue
-	next.Context = &result.State
-	next.Snapshot = result.State.Snapshot
+	if hasState {
+		published := result.State
+		next.Context = &published
+		next.Snapshot = published.Snapshot
+	} else {
+		preserved := *state
+		if result.Submitted {
+			preserved.Usable = false
+		}
+		publishedState = preserved
+		next.Context = &preserved
+		next.Snapshot = preserved.Snapshot
+	}
 	encoded, encodeErr := json.Marshal(next)
 	modelTooLarge := encodeErr != nil || len(encoded) > 4<<20
 	if modelTooLarge {
 		retired := *state
 		retired.Usable = false
+		publishedState = retired
 		next.Context = &retired
 		next.Snapshot = state.Snapshot
 		encoded, _ = json.Marshal(next)
@@ -137,7 +153,7 @@ func (s *Server) contextCall(w http.ResponseWriter, r *http.Request) {
 			message = "The server reported an error. Form state was synchronized; the method was not retried."
 			status = http.StatusUnprocessableEntity
 		}
-		writeJSON(w, status, map[string]any{"error": message, "state": result.State, "submitted": result.Submitted, "recovered": result.Recovered})
+		writeJSON(w, status, map[string]any{"error": message, "state": publishedState, "submitted": result.Submitted, "recovered": result.Recovered})
 		return
 	}
 	data, err := json.Marshal(result)

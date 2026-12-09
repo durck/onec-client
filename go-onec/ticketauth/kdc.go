@@ -99,8 +99,13 @@ func exchangeKDC(ctx context.Context, address string, request []byte) ([]byte, e
 	if conn.SetDeadline(deadline) != nil {
 		return nil, errors.New("KDC deadline failed")
 	}
-	stop := context.AfterFunc(ctx, func() { conn.Close() })
-	defer stop()
+	done := make(chan struct{})
+	stop := context.AfterFunc(ctx, func() { _ = conn.Close(); close(done) })
+	defer func() {
+		if !stop() {
+			<-done
+		}
+	}()
 	frame := make([]byte, 4+len(request))
 	defer clear(frame)
 	binary.BigEndian.PutUint32(frame, uint32(len(request)))
@@ -108,12 +113,18 @@ func exchangeKDC(ctx context.Context, address string, request []byte) ([]byte, e
 	for offset := 0; offset < len(frame); {
 		n, e := conn.Write(frame[offset:])
 		if e != nil || n == 0 {
+			if ctx.Err() != nil {
+				return nil, ctx.Err()
+			}
 			return nil, errors.New("KDC request write failed")
 		}
 		offset += n
 	}
 	var length [4]byte
 	if _, err = io.ReadFull(conn, length[:]); err != nil {
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("KDC response read failed")
 	}
 	n := binary.BigEndian.Uint32(length[:])
@@ -123,7 +134,14 @@ func exchangeKDC(ctx context.Context, address string, request []byte) ([]byte, e
 	response := make([]byte, int(n))
 	if _, err = io.ReadFull(conn, response); err != nil {
 		clear(response)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
 		return nil, errors.New("truncated KDC response")
+	}
+	if ctx.Err() != nil {
+		clear(response)
+		return nil, ctx.Err()
 	}
 	return response, nil
 }
