@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Fixed
+
+- Preserve submitted scalar form values omitted from a partial exception-recovery
+  response; server-returned values still take precedence and invalid recovery
+  retires the context.
+- Report accepted web credentials independently of application readiness when
+  password policy requires a password change.
+
 ## [0.1.0] - 2026-11-20
 
 ### Added

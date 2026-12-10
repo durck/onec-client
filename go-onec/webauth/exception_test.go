@@ -2,6 +2,8 @@ package webauth
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -63,11 +65,26 @@ func TestHasBasicChallengeIgnoresQuotedParams(t *testing.T) {
 }
 
 func TestAcceptApplicationStateBoundaries(t *testing.T) {
-	c := &Client{session: "11111111-1111-4111-8111-111111111111"}
-	body := []byte(`{"#application":"1C","response":{"user":"u","config":"demo","passwordRequirementsComplianceStatus":2}}`)
-	res, err := c.acceptApplication(response{status: 200, body: body}, LoginResult{CredentialsSubmitted: true})
-	if err == nil || c.authenticated || res.Authenticated || res.ApplicationReady {
-		t.Fatalf("password_change_required left client authenticated: res=%+v auth=%v err=%v", res, c.authenticated, err)
+	for status := 0; status <= 6; status++ {
+		t.Run(fmt.Sprint(status), func(t *testing.T) {
+			c := &Client{session: "11111111-1111-4111-8111-111111111111"}
+			body := []byte(fmt.Sprintf(`{"#application":"1C","response":{"user":"u","config":"demo","passwordRequirementsComplianceStatus":%d}}`, status))
+			res, err := c.acceptApplication(response{status: 200, body: body}, LoginResult{CredentialsSubmitted: true})
+			wantReady := status != 2 && status != 4 && status != 6
+			if !res.Authenticated || res.ApplicationReady != wantReady || c.authenticated != wantReady || res.PasswordStatus != status {
+				t.Fatalf("authentication and readiness must remain distinct: res=%+v auth=%v err=%v", res, c.authenticated, err)
+			}
+			if wantReady {
+				if err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				var policyErr *Error
+				if !errors.As(err, &policyErr) || policyErr.Kind != "password_change_required" {
+					t.Fatalf("expected password policy failure, got %v", err)
+				}
+			}
+		})
 	}
 
 	c2 := &Client{session: "11111111-1111-4111-8111-111111111111"}

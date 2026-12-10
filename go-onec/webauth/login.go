@@ -296,6 +296,8 @@ func (c *Client) acceptApplication(r response, result LoginResult) (LoginResult,
 	if c.session == "" {
 		return result, &Error{Operation: "login", Kind: "missing_session"}
 	}
+	// Credential acceptance is independent of permission to start the application.
+	result.Authenticated = result.CredentialsSubmitted
 	if raw, ok := app["passwordRequirementsComplianceStatus"]; ok {
 		if json.Unmarshal(raw, &result.PasswordStatus) != nil {
 			return result, &Error{Operation: "login", Kind: "invalid_password_status"}
@@ -308,7 +310,6 @@ func (c *Client) acceptApplication(r response, result LoginResult) (LoginResult,
 	default:
 		return result, &Error{Operation: "login", Kind: "unsupported_password_status"}
 	}
-	result.Authenticated = result.CredentialsSubmitted
 	c.authenticated = true
 	result.ApplicationReady = true
 	return result, nil
