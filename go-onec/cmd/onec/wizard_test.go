@@ -59,6 +59,9 @@ func TestWizardBackNavigationAndSingleLetterTextInput(t *testing.T) {
 	if err != nil || value != "q" {
 		t.Fatalf("literal q rejected: %q %v", value, err)
 	}
+	if _, err := (wizardPrompt{strings.NewReader(":quit\n"), io.Discard}).line("Infobase name", "", true); !errors.Is(err, errWizardCancel) {
+		t.Fatalf("text field did not cancel: %v", err)
+	}
 	// ":back" returns errWizardBack and sends user back to Step 1.
 	var out, diag bytes.Buffer
 	calls := 0
@@ -71,6 +74,37 @@ func TestWizardBackNavigationAndSingleLetterTextInput(t *testing.T) {
 	})
 	if err != nil || calls != 1 {
 		t.Fatalf(":back failed: calls=%d err=%v", calls, err)
+	}
+}
+
+func TestWizardRejectsPrivateURLBeforePrintingCommand(t *testing.T) {
+	for _, action := range []string{"web enum", "web login"} {
+		t.Run(action, func(t *testing.T) {
+			choice := 0
+			for i, task := range wizardActions {
+				if strings.Join(task.command, " ") == action {
+					choice = i + 1
+				}
+			}
+			for _, target := range []string{
+				"https://REDACTION_MARKER@example.invalid/demo/",
+				"https://example.invalid/demo/?query=REDACTION_MARKER",
+				"https://example.invalid/demo/#REDACTION_MARKER",
+			} {
+				input := strconv.Itoa(choice) + "\n" + target + "\n"
+				if action == "web login" {
+					input += "tester\n1\n"
+				}
+				var out, diag bytes.Buffer
+				err := wizardWith(strings.NewReader(input+"0\n"), &out, &diag, run)
+				if err != nil || !strings.Contains(diag.String(), "without credentials, query or fragment") {
+					t.Fatalf("expected offline URL rejection: %v", err)
+				}
+				if strings.Contains(out.String()+diag.String(), "REDACTION_MARKER") || strings.Contains(diag.String(), "Reusable command:") {
+					t.Fatal("wizard printed a rejected URL or command")
+				}
+			}
+		})
 	}
 }
 
@@ -146,6 +180,9 @@ func TestEveryWizardActionProducesAValidOfflinePreview(t *testing.T) {
 			})
 			if err != nil || calls != 1 || !strings.Contains(out.String(), `"mode":"preview"`) || !strings.Contains(out.String(), `"network_requests_sent":false`) {
 				t.Fatal("invalid wizard preview", err, calls, out.String(), diagnostic.String())
+			}
+			if !strings.Contains(diagnostic.String(), "Reusable command:") || !strings.Contains(diagnostic.String(), "--execute") {
+				t.Fatal("missing reusable command after valid preview")
 			}
 		})
 	}

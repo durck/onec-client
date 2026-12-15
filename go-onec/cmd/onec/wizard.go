@@ -180,9 +180,7 @@ func wizardWith(input io.Reader, out, diagnostic io.Writer, invoke func([]string
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(diagnostic, "\n  Step 3/3 · Review\n\n  Reusable command:")
-		fmt.Fprintln(diagnostic, "  "+wizardCommand(append(append([]string(nil), args...), "--execute"), runtime.GOOS))
-		fmt.Fprintln(diagnostic, "\n  Offline preview:")
+		fmt.Fprintln(diagnostic, "\n  Step 3/3 · Review\n\n  Offline preview:")
 		previewOut := out
 		if wantsJSON(out) {
 			previewOut = diagnostic
@@ -192,6 +190,9 @@ func wizardWith(input io.Reader, out, diagnostic io.Writer, invoke func([]string
 			fmt.Fprintln(diagnostic, "  Select the task again to adjust parameters.")
 			continue
 		}
+		// Rejected inputs such as URLs with credentials must never be echoed.
+		fmt.Fprintln(diagnostic, "\n  Reusable command:")
+		fmt.Fprintln(diagnostic, "  "+wizardCommand(append(append([]string(nil), args...), "--execute"), runtime.GOOS))
 		fmt.Fprintln(diagnostic, "\n  1  Execute once\n  2  Back to task list\n  0  Exit without execution")
 		choice, err := p.choice("Next", 2, 0)
 		if errors.Is(err, errWizardBack) || choice == 2 {

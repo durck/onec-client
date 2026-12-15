@@ -78,11 +78,16 @@ function updateCallButtonLabel() {
   $('call').textContent = 'Call function';
 }
 
+function controlsLocked() {
+  return busy || closing || uncertain || !!(contextState && !contextState.usable);
+}
+
 function updateDraftCount() {
   const hasEdits = pendingEdits.size > 0;
   $('draft-count').hidden = !hasEdits;
   $('draft-count').textContent = 'Unsent edits: ' + pendingEdits.size;
   $('reset-edits').hidden = !hasEdits;
+  $('reset-edits').disabled = !hasEdits || controlsLocked();
   updateCallButtonLabel();
 }
 
@@ -119,11 +124,20 @@ function syncArgumentCountUI() {
     return;
   }
   const expected = selected.parameter_count || 0;
-  const actual = argumentRows.length;
+  const json = $('argument-mode').value === 'json';
+  let actual = argumentRows.length;
+  if (json) {
+    try {
+      const draft = JSON.parse($('arguments').value);
+      actual = Array.isArray(draft) ? draft.length : null;
+    } catch {
+      actual = null;
+    }
+  }
   badge.hidden = false;
-  badge.textContent = actual + ' / ' + expected;
+  badge.textContent = (actual ?? '?') + ' / ' + expected;
   badge.className = 'badge ' + (actual === expected ? 'success' : 'warning');
-  matchBtn.hidden = $('argument-mode').value !== 'fields' || actual === expected || expected > 32;
+  matchBtn.hidden = json || actual === expected || expected > 32;
   matchBtn.textContent = 'Match expected (' + expected + ')';
 }
 
@@ -220,11 +234,10 @@ function updateMethodNote(autoScaffold = false) {
 }
 
 function updateControls() {
-  const locked = busy || closing || uncertain || !!(contextState && !contextState.usable);
+  const locked = controlsLocked();
   $('call').disabled = locked || !methodCount;
-  updateCallButtonLabel();
+  updateDraftCount();
   $('method').disabled = locked || !methodCount;
-  $('reset-edits').disabled = locked || pendingEdits.size === 0;
   $('function-panel').setAttribute('aria-busy', String(busy));
   for (const input of $('argument-controls').querySelectorAll('input, select, textarea, button')) {
     input.disabled = locked || !methodCount;
@@ -325,7 +338,6 @@ function renderSnapshot(snapshot) {
   fieldOriginals.clear();
   $('form').replaceChildren();
   $('warnings').replaceChildren();
-  updateDraftCount();
   $('form-title').textContent = snapshot.title || 'Managed Form';
   const system = node('details', undefined, 'system-elements');
   system.append(node('summary', 'System form elements'));
@@ -433,12 +445,13 @@ $('match-arguments').addEventListener('click', () => {
 $('reset-edits').addEventListener('click', resetEdits);
 $('copy-result').addEventListener('click', async () => {
   try {
-    await navigator.clipboard?.writeText(lastResultText);
+    await navigator.clipboard.writeText(lastResultText);
     $('copy-result').textContent = 'Copied';
   } catch {
     $('copy-result').textContent = 'Select & copy';
   }
 });
+$('arguments').addEventListener('input', syncArgumentCountUI);
 $('argument-mode').addEventListener('change', () => {
   const json = $('argument-mode').value === 'json';
   if (json) {
@@ -473,7 +486,7 @@ for (const link of document.querySelectorAll('.nav-link')) {
 }
 
 async function invokeSelected() {
-  if (busy || closing || uncertain || !methodCount || (contextState && !contextState.usable)) return;
+  if (controlsLocked() || !methodCount) return;
   const selected = methodInfo.get($('method').value);
   if (!selected) return;
   let args;
@@ -545,7 +558,7 @@ $('call').addEventListener('click', invokeSelected);
 document.addEventListener?.('keydown', event => {
   if ((event.ctrlKey || event.metaKey) && event.key === 'Enter') {
     event.preventDefault?.();
-    invokeSelected();
+    if (!event.repeat) invokeSelected();
   }
 });
 $('close').addEventListener('click', async () => {

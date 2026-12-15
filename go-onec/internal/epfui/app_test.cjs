@@ -25,11 +25,9 @@ class Element {
 
 function makeEnv() {
   const elements = {};
-  const document = {
-    getElementById: id => elements[id] ??= new Element(),
-    createElement: () => new Element(),
-    querySelectorAll: () => [],
-  };
+  const document = new Element();
+  document.getElementById = id => elements[id] ??= new Element();
+  document.createElement = () => new Element();
   document.getElementById('argument-mode').value = 'fields';
   return {elements, document};
 }
@@ -92,15 +90,74 @@ async function checkAutoScaffoldAndReset() {
   input.value = '99';
   input.handlers.input();
   assert.equal(elements['draft-count'].hidden, false);
+  assert.equal(elements['reset-edits'].disabled, false);
   elements['reset-edits'].handlers.click();
   assert.equal(input.value, '1');
   assert.equal(elements['draft-count'].hidden, true);
+  assert.equal(elements['reset-edits'].hidden, true);
+  assert.equal(elements['reset-edits'].disabled, true);
 
   // Clicking the second method row in All Methods switches dropdown and scaffolds to 0 args.
   elements.methods.children[1].handlers.click();
   assert.equal(elements.method.value, '1');
   assert.equal(elements['arg-count-badge'].textContent, '0 / 0');
   assert.equal(elements['arguments-empty'].hidden, false);
+}
+
+async function checkJSONArgumentCount() {
+  const {elements, document} = makeEnv();
+  const methods = [{name:'Echo', context:'no-context', kind:'function', exported:true, parameter_count:2}];
+  const fetch = async () => ({ok:true, json:async () => ({snapshot:{}, methods})});
+  await vm.runInNewContext(appSource, {document, fetch});
+  const mode = elements['argument-mode'], badge = elements['arg-count-badge'];
+  mode.value = 'json';
+  mode.handlers.change();
+  for (const [draft, count] of [['[]', '0'], ['[', '?'], ['{}', '?'], ['["a","b"]', '2'], ['["a"]', '1']]) {
+    elements.arguments.value = draft;
+    elements.arguments.handlers.input();
+    assert.equal(badge.textContent, count + ' / 2');
+    assert.equal(badge.className, count === '2' ? 'badge success' : 'badge warning');
+    assert.equal(elements['match-arguments'].hidden, true);
+  }
+  mode.value = 'fields';
+  mode.handlers.change();
+  assert.equal(badge.textContent, '1 / 2');
+  assert.equal(elements['match-arguments'].hidden, false);
+}
+
+async function checkCallShortcutAndCopy() {
+  const {elements, document} = makeEnv();
+  const methods = [{name:'Ping', context:'no-context', kind:'function', exported:true, parameter_count:0}];
+  const navigator = {};
+  let calls = 0;
+  const fetch = async path => {
+    if (path === 'api/state') return {ok:true, json:async () => ({snapshot:{}, methods})};
+    calls++;
+    return {ok:true, json:async () => ({value:{value:'pong'}})};
+  };
+  await vm.runInNewContext(appSource, {document, fetch, navigator});
+  for (const modifier of ['ctrlKey', 'metaKey']) {
+    const before = calls;
+    for (const repeat of [false, true, true]) {
+      let prevented = false;
+      document.handlers.keydown({key:'Enter', [modifier]:true, repeat, preventDefault() { prevented = true; }});
+      assert.equal(prevented, true);
+      // Let the response finish so the busy guard cannot mask key repeats.
+      await new Promise(setImmediate);
+    }
+    assert.equal(calls, before + 1);
+  }
+  const copy = elements['copy-result'];
+  await copy.handlers.click();
+  assert.equal(copy.textContent, 'Select & copy');
+  navigator.clipboard = {async writeText() { throw new Error('denied'); }};
+  await copy.handlers.click();
+  assert.equal(copy.textContent, 'Select & copy');
+  let copied;
+  navigator.clipboard = {async writeText(text) { copied = text; }};
+  await copy.handlers.click();
+  assert.equal(copied, 'pong');
+  assert.equal(copy.textContent, 'Copied');
 }
 
 async function checkNoServerMethodsLocksHints() {
@@ -121,5 +178,7 @@ Promise.all([
   checkMethods(['server', 'no-context']),
   checkMethods(['no-context', 'server']),
   checkAutoScaffoldAndReset(),
+  checkJSONArgumentCount(),
+  checkCallShortcutAndCopy(),
   checkNoServerMethodsLocksHints(),
 ]).catch(error => { console.error(error); process.exitCode = 1; });

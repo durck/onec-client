@@ -19,6 +19,10 @@
 
 ### Fixed
 
+- Validate wizard input before printing reusable commands to keep rejected
+  publication URLs out of diagnostics. Clarify how to cancel from text fields.
+- Ignore repeated EPF call shortcuts while held, enable reset on the first edit,
+  count arguments from the active JSON draft and report clipboard failures.
 - Keep same-name EPF functions in their own call scopes and preserve drafts
   across no-context calls. Document explicit opening confirmation in the UI.
 - Preserve request sequences and allow form cleanup after cancellation before

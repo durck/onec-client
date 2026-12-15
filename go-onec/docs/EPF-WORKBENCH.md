@@ -32,13 +32,18 @@ A failed or unconfirmed call makes overall `success` false even if cleanup succe
 ## Use the form
 
 - **Form** shows supported fields. In edit mode, changed values are sent with
-  the next context call; the pending-edit indicator counts them.
+  the next context call. **Reset edits** restores the last confirmed values
+  locally without sending a request.
 - **Server functions** accepts up to 32 ordered String, Number, Boolean or Date
   arguments. Numbers remain decimal text; dates use `YYYY-MM-DDTHH:mm:ss`.
   Edit mode labels functions by scope even when their names match. A no-context
   call leaves pending edits in the browser for the next context call.
 - **JSON** accepts explicit argument arrays. Switching back preserves supported
-  values. Invalid JSON or unsupported shapes stay in the editor without submission.
+  values. The count shows `?` while the input is incomplete or is not an array.
+  Invalid JSON or unsupported shapes stay in the editor without submission.
+- Press **Ctrl+Enter** or **Cmd+Enter** once to call the selected function.
+  Holding the shortcut does not repeat the call. If clipboard access is
+  unavailable, select the result and copy it manually.
 - Confirmed calls, validation errors, recovered application errors and uncertain
   outcomes have distinct labels. Uncertain outcomes disable further calls;
   no automatic retry occurs.

@@ -12,14 +12,20 @@ For the command list, see the [command guide](../README.md).
 ./bin/onec.exe wizard
 ```
 
-Help groups options by purpose; `--verbose` includes credential-provider and
-advanced options. The English wizard starts with the audit checklist and also offers login,
-user/database lists, port checks, EPF calls, clusters and web inventory:
+Help groups options by purpose. Use `--verbose` for credential providers and
+advanced options. The wizard offers the audit checklist, native and web login,
+user and database lists, port checks, EPF calls and the form workbench,
+cluster and session lists, and web inventory.
 
 1. Choose an action and enter its parameters.
-2. Review the reusable command and offline preview.
+2. Review the offline preview. The wizard prints the reusable command only
+   after the preview succeeds.
 3. Choose **1** to execute once, **2** to start again, or Enter/**0** to exit.
-   Type **q** at any prompt to cancel.
+
+During setup and review, type `:back` to return to the task list or `:quit`
+to exit. Numbered menus also accept `b` and `q`. In text fields, those letters
+are literal values. The hidden password prompt starts after confirmation and
+does not interpret wizard commands.
 
 On Linux the wizard offers password login; current-session Windows login is
 available only on Windows. Native tasks offer an optional SOCKS5 URL and credential environment-variable
