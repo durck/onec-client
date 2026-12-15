@@ -34,32 +34,31 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 			{"enum", "Inspect an anonymous publication"},
 			{"login", "Verify web-client login and log out"},
 			{"basic-check", "Check an HTTP Basic challenge"},
-			{"completion", "Print web-only shell completion"},
 		})
 		return nil
 	}
 	if args[0] == "completion" {
-		return webCompletion(args[1:], out)
+		return webUsage(errors.New("web completion moved; use onec completion <powershell|bash|zsh|fish>"))
 	}
 	if args[0] != "enum" {
-		return webUsage(errors.New("use onec web enum, login, basic-check or completion"))
+		return webUsage(errors.New("use onec web enum, login or basic-check"))
 	}
 	f := flag.NewFlagSet("onec web enum", flag.ContinueOnError)
 	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintln(out, "Usage: onec web enum --url https://example.invalid/demo/ru_RU/ [options]\nAnonymous fixed profile: GET metadata plus one empty POST for authentication settings.\nNo login, redirects, cookie reuse, record queries or downloaded script execution.\nCompare runs with --baseline first.json --out second.json --fail-on-findings.")
+		fmt.Fprintln(out, "Usage: onec web enum --url https://example.invalid/demo/ru_RU/ [options]\nAnonymous fixed profile: GET metadata plus one empty POST for authentication settings.\nNo login, redirects, cookie reuse, record queries or downloaded script execution.\nCompare runs with --baseline first.json --report-file second.json --fail-on-findings.")
 		printFlagGroups(f, out)
 	}
 	var c webprobe.Config
 	var apply, jsonOutput, fail bool
 	var outPath, baselinePath string
-	f.StringVar(&c.URL, "url", "", "known publication directory, optionally ending in /ru_RU/; origin alone is insufficient")
+	f.StringVar(&c.URL, "url", "", "known publication directory, optionally ending in /ru_RU/ (required)")
 	f.BoolVar(&c.Assets, "assets", false, "also inspect seven known HTML/JS/localization assets as data; no crawling")
 	f.BoolVar(&c.Insecure, "insecure", false, "explicitly disable TLS verification for this run and flag the result")
 	f.DurationVar(&c.Timeout, "timeout", 3*time.Minute, "total timeout including DNS; positive, at most 3m")
-	f.BoolVar(&apply, "apply", false, "send the previewed profile (otherwise no network or report files)")
+	f.BoolVar(&apply, "execute", false, "send the previewed profile (otherwise no network or report files)")
 	f.BoolVar(&jsonOutput, "json", false, "write a JSON report to stdout instead of a table")
-	f.StringVar(&outPath, "out", "", "also save JSON to a new file; existing files are refused")
+	f.StringVar(&outPath, "report-file", "", "also save JSON to a new file; existing files are refused")
 	f.StringVar(&baselinePath, "baseline", "", "compare a complete JSON report from the same URL/profile/assets option")
 	f.BoolVar(&fail, "fail-on-findings", false, "exit 1 when any warn finding exists; default findings do not fail a complete run")
 	if help, err := parseCommandFlags(f, args[1:]); help || err != nil {
@@ -76,7 +75,7 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		return webUsage(err)
 	}
 	if !apply {
-		preview := map[string]any{"mode": "preview", "operation": "web enum", "network_requests_sent": false, "plan": p, "tls_verification_disabled": c.Insecure, "baseline": baselinePath, "out": outPath, "limits": map[string]any{"request_timeout": "15s", "interval": "250ms", "total_bytes": 32 << 20, "body_bytes_default": 1 << 20, "body_bytes_with_assets": 8 << 20}, "note": "sysver is added from the entry page when recognized; no redirects followed"}
+		preview := map[string]any{"mode": "preview", "operation": "web enum", "network_requests_sent": false, "plan": p, "tls_verification_disabled": c.Insecure, "baseline": baselinePath, "report_file": outPath, "limits": map[string]any{"request_timeout": "15s", "interval": "250ms", "total_bytes": 32 << 20, "body_bytes_default": 1 << 20, "body_bytes_with_assets": 8 << 20}, "note": "sysver is added from the entry page when recognized; no redirects followed"}
 		if jsonOutput {
 			return json.NewEncoder(out).Encode(preview)
 		}
@@ -176,12 +175,4 @@ func writeWebReport(out io.Writer, r webprobe.Report) error {
 	fmt.Fprintln(&b, "Findings are observations, not vulnerability verdicts. HTTP 401/403 does not establish whether a service exists.")
 	_, err := io.WriteString(out, b.String())
 	return err
-}
-
-func webCompletion(args []string, out io.Writer) error {
-	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
-		fmt.Fprintln(out, "Usage: onec web completion <powershell|bash|zsh|fish>\nAlias for onec completion <shell>; prints the full command-aware shell completion script without overwriting non-web commands.")
-		return nil
-	}
-	return runCompletion(args, out)
 }

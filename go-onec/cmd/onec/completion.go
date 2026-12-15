@@ -14,7 +14,7 @@ var commandTree = map[string][]string{
 	"epf":        {"methods", "modules", "run", "ui", "lifecycle"},
 	"ports":      {"scan", "check"},
 	"admin":      {"clusters", "agent-admins", "cluster-admins", "servers", "processes", "bases", "sessions", "terminate-session", "set"},
-	"web":        {"enum", "login", "basic-check", "completion"},
+	"web":        {"enum", "login", "basic-check"},
 	"completion": {"powershell", "bash", "zsh", "fish"},
 }
 
@@ -37,7 +37,7 @@ func completionFlagSet(command []string) *flag.FlagSet {
 func completionCandidates(words []string, current string) []string {
 	values := map[string][]string{
 		"output": {"auto", "text", "json"}, "color": {"auto", "always", "never"}, "auth": {"windows", "legacy", "v1", "v2", "v3"},
-		"transport": {"windows", "anonymous"}, "upload": {"open-document", "extmd"}, "upload-mode": {"open-document", "extmd"},
+		"transport": {"windows", "anonymous"}, "upload-mode": {"open-document", "extmd"},
 		"ntlm": {"password", "hash"}, "agent-auth": {"none", "default", "password"}, "cluster-auth": {"none", "default", "password"},
 		"transport-policy": {"plain", "native27-n", "native27-c"},
 		"mode":             {"shared", "paired", "matrix"}, "format": {"jsonl", "csv"}, "connection-mode": {"fresh", "reuse-refused"},

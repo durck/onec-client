@@ -2,6 +2,21 @@
 
 ## [Unreleased]
 
+### Changed
+
+- Simplified CLI flags to single canonical names (`--execute`, `--manager`,
+  `--database`, `--file`, `--upload-mode`, `--allow-edit`, `--session-timeout`,
+  `--report-file`), removed legacy aliases and dead command-specific flags,
+  surfaced everyday options (`--assets`, `--insecure`, `--allow-http`, `--roles`,
+  `--local-process`) in default help, and added typed placeholders plus a clear
+  error hint for misplaced global options.
+- Upgraded `onec wizard` with `:back` / `0` back navigation, password protocol
+  selection (`legacy|v1|v2|v3`), and `epf ui`, `admin sessions` and `web login`
+  workflows.
+- Translated the EPF browser workbench (`epf ui`) to English and added automatic
+  argument scaffolding with live count badges, typed field hints, one-click edit
+  reset, clickable method selection, result copy, call counter and `Ctrl+Enter`.
+
 ### Fixed
 
 - Keep same-name EPF functions in their own call scopes and preserve drafts

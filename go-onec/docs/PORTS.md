@@ -2,7 +2,7 @@
 
 `onec ports scan` checks one host and a bounded TCP port set. `onec ports check`
 uses the same detector for one port. Neither needs an infobase name. The CLI
-previews options without DNS, process inspection or network I/O until `--apply`.
+previews options without DNS, process inspection or network I/O until `--execute`.
 
 Both commands support [SOCKS5 routing](PROXY.md) with
 `--proxy socks5://127.0.0.1:1080`. In that mode, banners and role probes use the
@@ -14,19 +14,19 @@ From the `go-onec` directory:
 
 ```powershell
 # Default pool includes the usual agent/manager ports and the worker range.
-./bin/onec.exe ports scan --host 127.0.0.1 --apply
+./bin/onec.exe ports scan --host 127.0.0.1 --execute
 
 # A particular range or a comma-separated combination.
-./bin/onec.exe ports scan --host server.example --ports 1540,1541,1560-1591 --apply
+./bin/onec.exe ports scan --host server.example --ports 1540,1541,1560-1591 --execute
 
 # Check a single endpoint.
-./bin/onec.exe ports check --host 127.0.0.1 --port 1563 --apply
+./bin/onec.exe ports check --host 127.0.0.1 --port 1563 --execute
 
 # Structured output, also usable to select worker candidates.
-./bin/onec.exe ports scan --host server.example --ports 1560-1591 --json --apply
+./bin/onec.exe ports scan --host server.example --ports 1560-1591 --json --execute
 
 # Greeting only: no anonymous authentication or RPC interface queries.
-./bin/onec.exe ports check --port 1563 --roles=false --local-process=false --apply
+./bin/onec.exe ports check --port 1563 --roles=false --local-process=false --execute
 ```
 
 ## What is identified
@@ -102,7 +102,7 @@ anonymous handshakes, and `--local-process=false` to omit process inspection.
 After a confirmed worker-role result, use its address explicitly:
 
 ```powershell
-./bin/onec.exe infobases --worker 127.0.0.1:1563 --apply
+./bin/onec.exe infobases --worker 127.0.0.1:1563 --execute
 ```
 
 `infobases` itself still requires `--worker`; scanning is a separate operation.

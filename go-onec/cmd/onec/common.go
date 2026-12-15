@@ -37,47 +37,88 @@ type commandOptions struct {
 	timeout                                                time.Duration
 }
 
-func newCommandFlags(name string, diagnostic io.Writer) (*flag.FlagSet, *commandOptions) {
+type commandFlagProfile struct {
+	noManager         bool
+	noAuth            bool
+	noLoginUser       bool
+	passwordStdinOnly bool
+	noOSCreds         bool
+	authRequired      bool
+}
+
+func newCommandFlags(name string, out io.Writer) (*flag.FlagSet, *commandOptions) {
+	return newCommandFlagsWith(name, out, commandFlagProfile{})
+}
+
+func newCommandFlagsWith(name string, out io.Writer, profile commandFlagProfile) (*flag.FlagSet, *commandOptions) {
 	f := flag.NewFlagSet(name, flag.ContinueOnError)
-	f.SetOutput(diagnostic)
+	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintf(diagnostic, "Usage: %s [options]\n", name)
+		fmt.Fprintf(out, "Usage: %s [options]\n", name)
 		if description := commandDescription(name); description != "" {
-			printHelpText(diagnostic, description, "")
+			printHelpText(out, description, "")
 		}
-		printFlagGroups(f, diagnostic)
+		printFlagGroups(f, out)
 	}
 	o := &commandOptions{}
 	o.proxy.flags(f)
-	f.StringVar(&o.server, "server", "127.0.0.1:1541", "manager IPv4 host:port")
-	f.StringVar(&o.worker, "worker", "", "worker IPv4 host:port; bypass manager")
-	f.StringVar(&o.base, "base", "test", "infobase name")
+	if !profile.noManager {
+		f.StringVar(&o.server, "manager", "127.0.0.1:1541", "cluster manager IPv4 host:port")
+		f.StringVar(&o.worker, "worker", "", "working process IPv4 host:port; bypass manager")
+	} else {
+		f.StringVar(&o.worker, "worker", "", "working process IPv4 host:port (required)")
+	}
+	f.StringVar(&o.base, "database", "test", "infobase name")
 	f.StringVar(&o.version, "client-version", "8.3.18.1208", "advertised platform build")
 	f.StringVar(&o.transportPolicy, "transport-policy", "plain", transportPolicyHelp)
 	f.StringVar(&o.application, "application", "", "application identity (v2 defaults to MobileClient)")
 	f.StringVar(&o.serverName, "server-name", "", "server name in 1C headers")
-	defaultAuth := "windows"
-	if runtime.GOOS != "windows" {
-		defaultAuth = "legacy"
+	if !profile.noAuth {
+		if profile.authRequired {
+			f.StringVar(&o.auth, "auth", "", "infobase password method: legacy, v1, v2 or v3 (required)")
+		} else {
+			defaultAuth := "windows"
+			if runtime.GOOS != "windows" {
+				defaultAuth = "legacy"
+			}
+			f.StringVar(&o.auth, "auth", defaultAuth, "infobase login: windows, legacy, v1, v2 or v3")
+		}
 	}
-	f.StringVar(&o.auth, "auth", defaultAuth, "infobase login: windows, legacy, v1, v2 or v3")
 	f.StringVar(&o.transport, "transport", "auto", "auto (Windows session on Windows; anonymous elsewhere), anonymous or windows")
-	f.StringVar(&o.ticketFile, "ticket-file", "", "read .kirbi or ccache directly; no OS-cache import (requires --worker and --kerberos-spn)")
-	f.StringVar(&o.kerberosSPN, "kerberos-spn", "", "exact service/host principal for file-backed Kerberos")
-	f.StringVar(&o.kdc, "kdc", "", "explicit KDC IPv4 host:port for a TGT; optional with a service ticket")
-	f.StringVar(&o.ntlm, "ntlm", "", "explicit NTLMv2 secret type: password or hash; requires --auth windows, --ntlm-domain and --ntlm-user")
-	f.StringVar(&o.ntlmDomain, "ntlm-domain", "", "explicit account domain for NTLM; no local/current-user default")
-	f.StringVar(&o.ntlmUser, "ntlm-user", "", "unqualified account name for NTLM (different from the infobase --user)")
-	f.BoolVar(&o.ntlmSecretStdin, "ntlm-secret-stdin", false, "read NTLM password or 32-hex-character NT hash from stdin; otherwise hidden prompt")
-	f.StringVar(&o.user, "user", "", "infobase username; otherwise prompt")
-	f.BoolVar(&o.passwordStdin, "password-stdin", false, "read password from stdin (requires --user)")
-	f.BoolVar(&o.apply, "apply", false, "perform the requested network operation")
+	if !profile.noOSCreds {
+		f.StringVar(&o.ticketFile, "ticket-file", "", "read .kirbi or ccache directly; no OS-cache import (requires --worker and --kerberos-spn)")
+		f.StringVar(&o.kerberosSPN, "kerberos-spn", "", "exact service/host principal for file-backed Kerberos")
+		f.StringVar(&o.kdc, "kdc", "", "explicit KDC IPv4 host:port for a TGT; optional with a service ticket")
+		f.StringVar(&o.ntlm, "ntlm", "", "explicit NTLMv2 secret type: password or hash; requires --auth windows, --ntlm-domain and --ntlm-user")
+		f.StringVar(&o.ntlmDomain, "ntlm-domain", "", "explicit account domain for NTLM; no local/current-user default")
+		f.StringVar(&o.ntlmUser, "ntlm-user", "", "unqualified account name for NTLM (different from the infobase --user)")
+		f.BoolVar(&o.ntlmSecretStdin, "ntlm-secret-stdin", false, "read NTLM password or 32-hex-character NT hash from stdin; otherwise hidden prompt")
+	}
+	if !profile.noLoginUser {
+		f.StringVar(&o.user, "user", "", "infobase username; otherwise prompt")
+		f.BoolVar(&o.passwordStdin, "password-stdin", false, "read password from stdin (requires --user)")
+	} else if profile.passwordStdinOnly {
+		f.BoolVar(&o.passwordStdin, "password-stdin", false, "read the shared password from stdin; shared mode only")
+	}
+	f.BoolVar(&o.apply, "execute", false, "perform the requested network operation; otherwise preview only")
 	f.DurationVar(&o.timeout, "timeout", 45*time.Second, "total operation timeout")
 	return f, o
 }
 
+func misplacedGlobalOption(args []string) bool {
+	for _, arg := range args {
+		if arg == "--" {
+			return false
+		}
+		name, _, _ := strings.Cut(arg, "=")
+		if name == "--output" || name == "--color" || name == "--verbose" {
+			return true
+		}
+	}
+	return false
+}
+
 func parseCommandFlags(f *flag.FlagSet, args []string) (bool, error) {
-	addReadableFlags(f)
 	// flag's default errors echo values, which may contain credentials or
 	// terminal controls. Keep diagnostics fixed and show help only on request.
 	usage, output := f.Usage, f.Output()
@@ -91,10 +132,10 @@ func parseCommandFlags(f *flag.FlagSet, args []string) (bool, error) {
 			usage()
 			return true, nil
 		}
+		if misplacedGlobalOption(args) {
+			return false, cliUsage(fmt.Errorf("global options (--output, --color, --verbose) must precede the command; e.g. onec --output json %s", strings.TrimPrefix(f.Name(), "onec ")))
+		}
 		return false, cliUsage(fmt.Errorf("invalid options for %s; use %s --help", f.Name(), f.Name()))
-	}
-	if err := validateFlagSpellings(f); err != nil {
-		return false, cliUsage(err)
 	}
 	if f.NArg() != 0 {
 		return false, cliUsage(errors.New("unexpected positional arguments; options use --name value"))
@@ -110,10 +151,12 @@ func (o *commandOptions) config(login bool) (onec.Config, error) {
 	if o.timeout <= 0 {
 		return onec.Config{}, cliUsage(errors.New("timeout must be positive"))
 	}
-	switch onec.AuthMethod(o.auth) {
-	case onec.WindowsAuth, onec.LegacyAuth, onec.PasswordV1, onec.PasswordV2, onec.PasswordV3:
-	default:
-		return onec.Config{}, cliUsage(errors.New("unsupported authentication method"))
+	if login {
+		switch onec.AuthMethod(o.auth) {
+		case onec.WindowsAuth, onec.LegacyAuth, onec.PasswordV1, onec.PasswordV2, onec.PasswordV3:
+		default:
+			return onec.Config{}, cliUsage(errors.New("unsupported authentication method"))
+		}
 	}
 	if o.auth == "windows" && (o.user != "" || o.passwordStdin) {
 		return onec.Config{}, cliUsage(errors.New("Windows authentication cannot be combined with password input"))
@@ -141,13 +184,13 @@ func (o *commandOptions) config(login bool) (onec.Config, error) {
 		if o.proxy.address != "" {
 			return cfg, cliUsage(errors.New("SOCKS5 does not support file-backed Kerberos/KDC traffic; choose a supported native authentication provider explicitly"))
 		}
-		if o.auth != "windows" {
+		if login && o.auth != "windows" {
 			return cfg, cliUsage(errors.New("ticket-file mode requires --auth windows"))
 		}
 		cfg.Kerberos = &ticketauth.Options{File: o.ticketFile, SPN: o.kerberosSPN, KDC: o.kdc}
 	}
 	if o.ntlm != "" || o.ntlmDomain != "" || o.ntlmUser != "" || o.ntlmSecretStdin {
-		if (o.ntlm != "password" && o.ntlm != "hash") || o.auth != "windows" || cfg.Kerberos != nil {
+		if (o.ntlm != "password" && o.ntlm != "hash") || (login && o.auth != "windows") || cfg.Kerberos != nil {
 			return cfg, cliUsage(errors.New("--ntlm password|hash requires --auth windows and cannot be combined with ticket-file mode"))
 		}
 		if err := ntlmauth.ValidateIdentity(ntlmauth.Identity{Domain: o.ntlmDomain, User: o.ntlmUser}); err != nil {
@@ -184,7 +227,10 @@ func (o *commandOptions) transportIdentity() string {
 }
 
 func (o *commandOptions) preview(operation string, cfg onec.Config) map[string]any {
-	p := map[string]any{"mode": "preview", "operation": operation, "server": o.server, "worker": o.worker, "infobase": o.base, "authentication": o.auth, "profile": cfg.Profile, "network_requests_sent": false}
+	p := map[string]any{"mode": "preview", "operation": operation, "server": o.server, "worker": o.worker, "infobase": o.base, "profile": cfg.Profile, "network_requests_sent": false}
+	if o.auth != "" {
+		p["authentication"] = o.auth
+	}
 	o.proxy.report(p)
 	if cfg.Kerberos == nil && o.ntlm == "" {
 		p["transport"] = o.transportIdentity()

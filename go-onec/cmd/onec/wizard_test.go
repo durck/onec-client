@@ -14,7 +14,7 @@ func TestWizardPreviewCancelAndExplicitExecution(t *testing.T) {
 	for _, end := range []string{"0\n", "\n", "q\n", "", "1\n"} {
 		var out, diagnostic bytes.Buffer
 		var calls [][]string
-		err := wizardWith(strings.NewReader("2\n1\n\ndemo\n2\nfixture-user\n\n"+end), &out, &diagnostic, func(args []string, _, _ io.Writer) error {
+		err := wizardWith(strings.NewReader("2\n1\n\ndemo\n2\n1\nfixture-user\n\n"+end), &out, &diagnostic, func(args []string, _, _ io.Writer) error {
 			calls = append(calls, append([]string(nil), args...))
 			return nil
 		})
@@ -39,17 +39,38 @@ func TestWizardPreviewCancelAndExplicitExecution(t *testing.T) {
 
 func TestWizardBuildsProcessingCommandWithoutTrustOrPasswordFlags(t *testing.T) {
 	var out bytes.Buffer
-	args, err := wizardArguments(wizardPrompt{strings.NewReader("2\n\ndemo\n2\nTester\nC:\\my files\\sample.epf\n\nEcho\n[\"hello\"]\n\n"), &out}, wizardActions[7])
+	args, err := wizardArguments(wizardPrompt{strings.NewReader("2\n\ndemo\n2\n4\nTester\nC:\\my files\\sample.epf\n\nEcho\n[\"hello\"]\n\n"), &out}, wizardActions[8])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(args, []string{"epf", "run", "--manager", "127.0.0.1:1541", "--database", "demo", "--auth", "legacy", "--user", "Tester", "--file", `C:\my files\sample.epf`, "--method", "Echo", "--args-json", `["hello"]`}) {
+	if !reflect.DeepEqual(args, []string{"epf", "run", "--manager", "127.0.0.1:1541", "--database", "demo", "--auth", "v3", "--user", "Tester", "--file", `C:\my files\sample.epf`, "--method", "Echo", "--args-json", `["hello"]`}) {
 		t.Fatal(args)
 	}
 	for _, arg := range args {
 		if arg == "--confirm-open" || arg == "--password" || arg == "--execute" {
 			t.Fatal("implicit trust/secret/execution", args)
 		}
+	}
+}
+
+func TestWizardBackNavigationAndSingleLetterTextInput(t *testing.T) {
+	// Single-letter "q" in a text field must be accepted as a literal value, not cancel.
+	value, err := (wizardPrompt{strings.NewReader("q\n"), io.Discard}).line("Infobase name", "", true)
+	if err != nil || value != "q" {
+		t.Fatalf("literal q rejected: %q %v", value, err)
+	}
+	// ":back" returns errWizardBack and sends user back to Step 1.
+	var out, diag bytes.Buffer
+	calls := 0
+	err = wizardWith(strings.NewReader("1\n1\n:back\n4\n\n\n0\n"), &out, &diag, func(args []string, _, _ io.Writer) error {
+		calls++
+		if !reflect.DeepEqual(args, []string{"infobases", "--worker", "127.0.0.1:1560"}) {
+			t.Fatalf("unexpected args after :back: %v", args)
+		}
+		return nil
+	})
+	if err != nil || calls != 1 {
+		t.Fatalf(":back failed: calls=%d err=%v", calls, err)
 	}
 }
 
@@ -63,7 +84,7 @@ func TestWizardDoesNotPrefetchPasswordOrExecuteInvalidPlan(t *testing.T) {
 		t.Fatal("wizard consumed type-ahead password")
 	}
 	count := 0
-	err := wizardWith(strings.NewReader("2\n1\n\ndemo\n2\nfixture-user\n\n0\n"), io.Discard, io.Discard, func([]string, io.Writer, io.Writer) error { count++; return errors.New("invalid config") })
+	err := wizardWith(strings.NewReader("2\n1\n\ndemo\n2\n1\nfixture-user\n\n0\n"), io.Discard, io.Discard, func([]string, io.Writer, io.Writer) error { count++; return errors.New("invalid config") })
 	if err != nil || count != 1 {
 		t.Fatal(count, err)
 	}
@@ -82,7 +103,7 @@ func TestWizardRejectsControlSequencesAndQuotesShellArguments(t *testing.T) {
 
 func TestWizardExecutionEOFIsNotCancellation(t *testing.T) {
 	called := 0
-	err := wizardWith(strings.NewReader("2\n1\n\ndemo\n2\nfixture-user\n\n1\n"), io.Discard, io.Discard, func([]string, io.Writer, io.Writer) error {
+	err := wizardWith(strings.NewReader("2\n1\n\ndemo\n2\n1\nfixture-user\n\n1\n"), io.Discard, io.Discard, func([]string, io.Writer, io.Writer) error {
 		called++
 		if called == 2 {
 			return io.EOF
@@ -97,15 +118,18 @@ func TestWizardExecutionEOFIsNotCancellation(t *testing.T) {
 func TestEveryWizardActionProducesAValidOfflinePreview(t *testing.T) {
 	inputs := map[string]string{
 		"checklist":      "1\naudit-host.example\n\n\n",
-		"login":          "1\n\ndemo\n2\nfixture-user\n\n",
+		"login":          "1\n\ndemo\n2\n1\nfixture-user\n\n",
 		"users":          "1\n\ndemo\n\n",
 		"infobases":      "\n\n",
 		"ports check":    "\n\n\n",
 		"ports scan":     "\n\n\n",
-		"epf methods":    "1\n\ndemo\n2\nfixture-user\nmissing.epf\n\n\n",
-		"epf run":        "1\n\ndemo\n2\nTester\nmissing.epf\n\nEcho\n[\"hello\"]\n\n",
+		"epf ui":         "1\n\ndemo\n2\n1\nfixture-user\nmissing.epf\n\n2\n\n",
+		"epf methods":    "1\n\ndemo\n2\n1\nfixture-user\nmissing.epf\n\n\n",
+		"epf run":        "1\n\ndemo\n2\n1\nTester\nmissing.epf\n\nEcho\n[\"hello\"]\n\n",
 		"admin clusters": "\n\n",
+		"admin sessions": "\n11111111-2222-3333-4444-555555555555\n\n",
 		"web enum":       "https://example.invalid/demo/ru_RU/\n",
+		"web login":      "https://example.invalid/demo/ru_RU/\ntester\n1\n",
 	}
 	for i, action := range wizardActions {
 		t.Run(action.title, func(t *testing.T) {
@@ -114,7 +138,7 @@ func TestEveryWizardActionProducesAValidOfflinePreview(t *testing.T) {
 			err := wizardWith(strings.NewReader(strconv.Itoa(i+1)+"\n"+inputs[strings.Join(action.command, " ")]+"0\n"), &out, &diagnostic, func(args []string, out, diagnostic io.Writer) error {
 				calls++
 				for _, arg := range args {
-					if arg == "--execute" || arg == "--apply" {
+					if arg == "--execute" {
 						t.Fatal("preview attempted execution")
 					}
 				}

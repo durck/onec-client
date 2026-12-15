@@ -60,7 +60,7 @@ func runPortsWith(args []string, out, diagnostic io.Writer, probe portProber) er
 	f.BoolVar(&roles, "roles", true, "after a 1C greeting, query worker/manager interfaces using anonymous NTLM on Windows and Linux")
 	f.BoolVar(&localProcess, "local-process", true, "read local Windows listener PID/name for loopback targets")
 	f.BoolVar(&jsonOutput, "json", false, "print structured results instead of a table")
-	f.BoolVar(&apply, "apply", false, "perform the read-only network checks; otherwise preview only")
+	f.BoolVar(&apply, "execute", false, "perform the read-only network checks; otherwise preview only")
 	if help, err := parseCommandFlags(f, args[1:]); help || err != nil {
 		return err
 	}

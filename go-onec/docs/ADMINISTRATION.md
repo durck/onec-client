@@ -5,7 +5,7 @@ native protocol implementation. It does not use COM, an installed 1C client,
 RAS, or an infobase application login. The manager's usual port 1541 and an
 allocated working-process port are different endpoints.
 
-Every CLI request is a preview until `--apply` is supplied. Preview validates
+Every CLI request is a preview until `--execute` is supplied. Preview validates
 options and explicit targets without reading environment passwords, prompting
 for passwords, acquiring a security context, or contacting the server. Library
 operations execute immediately.
@@ -22,7 +22,7 @@ Run examples from `go-onec` after building `bin/onec.exe`:
 ```powershell
 ./bin/onec.exe admin --help
 ./bin/onec.exe admin clusters
-./bin/onec.exe admin clusters --agent 127.0.0.1:1540 --apply
+./bin/onec.exe admin clusters --agent 127.0.0.1:1540 --execute
 ./bin/onec.exe admin sessions --cluster 11111111-2222-3333-4444-555555555555
 ```
 
@@ -57,7 +57,7 @@ Mutation examples deliberately remain previews:
 ./bin/onec.exe admin set --cluster 11111111-2222-3333-4444-555555555555 --setting security-level --value 1
 ```
 
-Review the target and add `--apply` to execute. There is no retry or automatic
+Review the target and add `--execute` to execute. There is no retry or automatic
 replay after an uncertain result. Termination affects a running session;
 settings affect cluster behavior. A connection or cleanup failure after a
 mutation does not imply that the server rolled the change back.
@@ -111,7 +111,7 @@ does not prove that no administrators exist. The native COM connector can retry
 empty credentials with an internal OS-authentication marker; this client does
 not perform that implicit retry. A separate OS-administrator selection mode is
 not implemented. `password` requires a nonempty username
-and reads that scope's password only after `--apply`. A named administrator
+and reads that scope's password only after `--execute`. A named administrator
 with an empty password remains a named password authentication attempt.
 
 Cluster authentication options are available only on commands that require a
@@ -122,7 +122,7 @@ per requested scope, and failure stops the requested operation.
 For a hidden cluster-password prompt:
 
 ```powershell
-./bin/onec.exe admin sessions --cluster 11111111-2222-3333-4444-555555555555 --cluster-auth password --cluster-user operator --apply
+./bin/onec.exe admin sessions --cluster 11111111-2222-3333-4444-555555555555 --cluster-auth password --cluster-user operator --execute
 ```
 
 For automation, arrange for the process environment to contain the password
@@ -130,7 +130,7 @@ through your existing secret-management mechanism, then pass its **variable
 name**, never its value:
 
 ```powershell
-./bin/onec.exe admin agent-admins --agent-auth password --agent-user operator --agent-password-env ONEC_AGENT_ADMIN_PASSWORD --apply
+./bin/onec.exe admin agent-admins --agent-auth password --agent-user operator --agent-password-env ONEC_AGENT_ADMIN_PASSWORD --execute
 ```
 
 There is no password-value command-line flag. A missing environment variable

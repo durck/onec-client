@@ -29,7 +29,7 @@ func runWebAuth(mode string, args []string, out, diagnostic io.Writer) error {
 	f.StringVar(&cfg.URL, "url", "", "known publication directory; login may use /ru_RU/, basic-check uses the publication root")
 	f.StringVar(&user, "user", "", "known test/account username (required)")
 	f.BoolVar(&stdin, "password-stdin", false, "read password from stdin (UTF-8, up to 4096 bytes); otherwise hidden terminal prompt")
-	f.BoolVar(&apply, "apply", false, "perform one attempt; default preview does not read credentials or connect")
+	f.BoolVar(&apply, "execute", false, "perform one attempt; default preview does not read credentials or connect")
 	f.BoolVar(&cfg.Insecure, "insecure", false, "explicitly disable server certificate verification for this run")
 	f.BoolVar(&cfg.AllowHTTP, "allow-http", false, "explicitly permit unencrypted HTTP beyond literal loopback addresses")
 	f.DurationVar(&cfg.Timeout, "timeout", 45*time.Second, "total operation timeout, up to 3m; logout gets a separate 15s")

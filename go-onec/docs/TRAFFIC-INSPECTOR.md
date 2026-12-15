@@ -31,7 +31,7 @@ go run ./cmd/onec inspect --help
 ```
 
 Flags precede the positional file. `--input` is an alternative to that file,
-and `--json` is an alias for `--format json`. There is no `--apply` option or
+and `--json` is an alias for `--format json`. There is no `--execute` option or
 raw-content switch. A successful command exits with status zero. An input,
 framing, supported-format, body-structure, or resource-limit failure returns
 a nonzero status **after writing the available redacted report**. Invalid

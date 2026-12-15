@@ -27,29 +27,29 @@ replayed, and there are no authentication fallbacks.
 Run from the Go project directory. The example paths are placeholders for
 local files, not bundled credentials.
 
-One shared password, with a hidden prompt only when `--apply` is added:
+One shared password, with a hidden prompt only when `--execute` is added:
 
 ```powershell
-.\bin\onec.exe login-batch --mode shared --users-file test-results/users.txt --auth legacy --worker 127.0.0.1:1560 --base test
+.\bin\onec.exe login-batch --mode shared --users-file test-results/users.txt --auth legacy --worker 127.0.0.1:1560 --database test
 ```
 
 Paired files:
 
 ```powershell
-.\bin\onec.exe login-batch --mode paired --users-file test-results/users.txt --passwords-file test-results/passwords.txt --auth legacy --worker 127.0.0.1:1560 --base test
+.\bin\onec.exe login-batch --mode paired --users-file test-results/users.txt --passwords-file test-results/passwords.txt --auth legacy --worker 127.0.0.1:1560 --database test
 ```
 
 Every combination:
 
 ```powershell
-.\bin\onec.exe login-batch --mode matrix --users-file test-results/users.txt --passwords-file test-results/passwords.txt --auth legacy --worker 127.0.0.1:1560 --base test
+.\bin\onec.exe login-batch --mode matrix --users-file test-results/users.txt --passwords-file test-results/passwords.txt --auth legacy --worker 127.0.0.1:1560 --database test
 ```
 
 All examples preview counts without connecting or creating a report. File-based
 preview **does read and validate the supplied files**, including password records.
 It prints no password contents. Shared prompt/stdin input is not read in preview.
 
-To execute a reviewed plan, add `--apply`. Add
+To execute a reviewed plan, add `--execute`. Add
 `--report-file test-results/result-new.jsonl` to save the report to a new file instead
 of stdout. An existing report is never overwritten. Use `--format csv` for CSV.
 Shared mode also accepts a one-record `--passwords-file` or `--password-stdin`;
@@ -61,7 +61,7 @@ Add `--workers 4` to allow at most four independent connections. Add
 connection after an eligible refusal:
 
 ```powershell
-.\bin\onec.exe login-batch --mode paired --users-file test-results/users.txt --passwords-file test-results/passwords.txt --auth legacy --worker 127.0.0.1:1560 --base test --workers 4 --connection-mode reuse-refused --interval 1s
+.\bin\onec.exe login-batch --mode paired --users-file test-results/users.txt --passwords-file test-results/passwords.txt --auth legacy --worker 127.0.0.1:1560 --database test --workers 4 --connection-mode reuse-refused --interval 1s
 ```
 
 This also previews by default. To keep a single connection between eligible

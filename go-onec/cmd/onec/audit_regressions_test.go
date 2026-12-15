@@ -157,9 +157,13 @@ func TestPasswordStdin4096WithNewlineAndMultilineRejection(t *testing.T) {
 }
 
 func TestCommonValidationErrorsExitCode2(t *testing.T) {
-	err := run([]string{"login", "--server", "127.0.0.1:1541", "--base", "demo", "--auth", "bogus"}, &bytes.Buffer{}, &bytes.Buffer{})
+	err := run([]string{"login", "--manager", "127.0.0.1:1541", "--database", "demo", "--auth", "bogus"}, &bytes.Buffer{}, &bytes.Buffer{})
 	if err == nil || commandExitCode(err) != 2 {
 		t.Fatalf("expected usage exit code 2, got err=%v code=%d", err, commandExitCode(err))
+	}
+	err = run([]string{"login", "--worker", "127.0.0.1:1560", "--output", "json"}, &bytes.Buffer{}, &bytes.Buffer{})
+	if err == nil || commandExitCode(err) != 2 || !strings.Contains(err.Error(), "must precede the command") {
+		t.Fatalf("misplaced global option did not give placement hint: err=%v", err)
 	}
 }
 
@@ -174,7 +178,7 @@ func TestSubcommandValidationErrorsExitCode2(t *testing.T) {
 		{"login-batch", "--mode", "bogus"},
 		{"epf", "methods"},
 		{"epf", "run", "--file", "a.epf"},
-		{"epf", "ui", "--duration", "0s"},
+		{"epf", "ui", "--session-timeout", "0s"},
 		{"inspect"},
 		{"inspect", "--format", "xml", "file.bin"},
 		{"checklist", "host.example", "help"},
@@ -231,8 +235,8 @@ func TestChecklistUnauthAdminRefusalDoesNotPoisonCompleted(t *testing.T) {
 	}
 }
 
-func TestHelpWritesToStdoutAndWebCompletionDelegatesCleanly(t *testing.T) {
-	for _, args := range [][]string{{"help", "login"}, {"login", "--help"}, {"admin", "clusters", "--help"}, {"web", "completion", "--help"}, {"help", "web", "completion"}} {
+func TestHelpWritesToStdoutAndWebCompletionRedirectsCleanly(t *testing.T) {
+	for _, args := range [][]string{{"help", "login"}, {"login", "--help"}, {"admin", "clusters", "--help"}} {
 		var out, diag bytes.Buffer
 		if err := run(args, &out, &diag); err != nil {
 			t.Fatalf("args=%v err=%v", args, err)
@@ -242,11 +246,9 @@ func TestHelpWritesToStdoutAndWebCompletionDelegatesCleanly(t *testing.T) {
 		}
 	}
 	var out, diag bytes.Buffer
-	if err := run([]string{"web", "completion", "bash"}, &out, &diag); err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(out.String(), "__complete") {
-		t.Fatalf("web completion did not delegate to full command-aware completer: %s", out.String())
+	err := run([]string{"web", "completion", "bash"}, &out, &diag)
+	if err == nil || commandExitCode(err) != 2 || !strings.Contains(err.Error(), "onec completion") {
+		t.Fatalf("web completion should redirect to onec completion: err=%v", err)
 	}
 	if got := completionCandidates([]string{"login-batch", "--auth"}, ""); slices.Contains(got, "windows") || !slices.Contains(got, "legacy") {
 		t.Fatalf("unexpected login-batch --auth completions: %v", got)

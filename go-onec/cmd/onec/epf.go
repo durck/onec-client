@@ -96,8 +96,8 @@ func runEPF(args []string, out, diagnostic io.Writer) error {
 
 func addEPFFlags(f *flag.FlagSet, command string) *epfOptions {
 	o := &epfOptions{}
-	f.StringVar(&o.path, "epf", "", "EPF file path (required)")
-	f.StringVar(&o.upload, "upload", "open-document", "EPF upload route: open-document or extmd")
+	f.StringVar(&o.path, "file", "", "EPF file path (required)")
+	f.StringVar(&o.upload, "upload-mode", "open-document", "EPF upload route: open-document or extmd")
 	f.StringVar(&o.form, "form", "", "local form name; empty selects the default form")
 	f.Func("param", "String form-opening parameter name=value; repeatable", func(value string) error {
 		o.parameters = append(o.parameters, value)

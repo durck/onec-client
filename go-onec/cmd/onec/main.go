@@ -89,7 +89,12 @@ func isHelp(arg string) bool {
 }
 
 func runRootCommand(command string, args []string, out, diagnostic io.Writer) error {
-	flags, options := newCommandFlags("onec "+command, out)
+	profile := commandFlagProfile{}
+	if command != "login" {
+		profile.noAuth = true
+		profile.noLoginUser = true
+	}
+	flags, options := newCommandFlagsWith("onec "+command, out, profile)
 	if help, err := parseCommandFlags(flags, args); help || err != nil {
 		return err
 	}

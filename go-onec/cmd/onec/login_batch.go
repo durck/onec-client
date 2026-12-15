@@ -232,11 +232,8 @@ func executeLoginBatch(ctx context.Context, cfg onec.Config, method onec.AuthMet
 }
 
 func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
-	flags, common := newCommandFlags("onec login-batch", out)
-	common.auth = ""
-	flags.Lookup("auth").DefValue = ""
+	flags, common := newCommandFlagsWith("onec login-batch", out, commandFlagProfile{noLoginUser: true, passwordStdinOnly: true, noOSCreds: true, authRequired: true})
 	flags.Lookup("timeout").Usage = "timeout for each dial/login attempt; cleanup has its own timeout"
-	flags.Lookup("password-stdin").Usage = "read the shared password from stdin; shared mode only"
 	var mode, usersPath, passwordsPath, reportPath, format, connectionMode string
 	var interval time.Duration
 	var limit, workers int
@@ -257,10 +254,6 @@ func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
 	}
 	if common.auth != "legacy" && common.auth != "v1" && common.auth != "v2" && common.auth != "v3" {
 		return cliUsage(errors.New("batch requires explicit --auth legacy|v1|v2|v3; Windows identity cannot select arbitrary infobase users"))
-	}
-	if common.user != "" || common.ticketFile != "" || common.kerberosSPN != "" || common.kdc != "" ||
-		common.ntlm != "" || common.ntlmDomain != "" || common.ntlmUser != "" || common.ntlmSecretStdin {
-		return cliUsage(errors.New("batch uses infobase usernames/passwords; single-user and explicit OS-credential flags are excluded"))
 	}
 	if usersPath == "" || (mode != "shared" && passwordsPath == "") ||
 		(common.passwordStdin && (mode != "shared" || passwordsPath != "")) {

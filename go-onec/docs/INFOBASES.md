@@ -16,15 +16,15 @@ worker through the manager, or assume that port 1560 is always a worker.
 .\bin\onec.exe infobases --worker 127.0.0.1:1563
 
 # Explicit anonymous NTLM; no fallback to the Windows account.
-.\bin\onec.exe infobases --worker 127.0.0.1:1563 --transport anonymous --apply
+.\bin\onec.exe infobases --worker 127.0.0.1:1563 --transport anonymous --execute
 
 # Explicitly use current-session Windows transport credentials instead.
-.\bin\onec.exe infobases --worker 127.0.0.1:1563 --transport windows --apply
+.\bin\onec.exe infobases --worker 127.0.0.1:1563 --transport windows --execute
 ```
 
 The endpoint above is a dated lab example. Recheck ownership after a restart.
 Ports 1540 (agent), 1541 (manager), and 1545 (RAS) are different interfaces.
-There is no `--base`, application `--auth`, password, or credential-file argument
+There is no `--database`, application `--auth`, password, or credential-file argument
 for this command. `--timeout` bounds the CLI operation; cleanup has a separate
 timeout of at most five seconds. Changing `--client-version` changes the
 advertised version only and does not establish compatibility with that build.

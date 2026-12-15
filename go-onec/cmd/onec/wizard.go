@@ -22,22 +22,28 @@ type wizardAction struct {
 
 var wizardActions = []wizardAction{
 	{"Audit empty credentials", []string{"checklist"}, false, false, false},
-	{"Verify an infobase login", []string{"login"}, true, true, false},
+	{"Verify native infobase login", []string{"login"}, true, true, false},
 	{"List prelogin users", []string{"users"}, true, false, false},
-	{"List infobases", []string{"infobases"}, false, false, false},
-	{"Check one port", []string{"ports", "check"}, false, false, false},
-	{"Discover 1C ports", []string{"ports", "scan"}, false, false, false},
+	{"List worker infobases", []string{"infobases"}, false, false, false},
+	{"Check one TCP port", []string{"ports", "check"}, false, false, false},
+	{"Scan 1C ports", []string{"ports", "scan"}, false, false, false},
+	{"Open EPF form workbench (UI)", []string{"epf", "ui"}, true, true, true},
 	{"List EPF server methods", []string{"epf", "methods"}, true, true, true},
 	{"Call an EPF server function", []string{"epf", "run"}, true, true, true},
 	{"List clusters", []string{"admin", "clusters"}, false, false, false},
+	{"List cluster sessions", []string{"admin", "sessions"}, false, false, false},
 	{"Inspect a web publication", []string{"web", "enum"}, false, false, false},
+	{"Verify web-client login", []string{"web", "login"}, false, false, false},
 }
 
-var errWizardCancel = errors.New("wizard cancelled")
+var (
+	errWizardCancel = errors.New("wizard cancelled")
+	errWizardBack   = errors.New("wizard back")
+)
 
 func runWizard(args []string, out, diagnostic io.Writer) error {
 	if len(args) == 1 && isHelp(args[0]) {
-		fmt.Fprintln(out, "Usage: onec wizard\nGuided command setup. Shows the exact command and an offline plan before execution.\nRequires terminal input; q cancels any step. Passwords use the existing hidden prompt.\nPresentation options go before wizard: onec --color never wizard.")
+		fmt.Fprintln(out, "Usage: onec wizard\nGuided command setup. Shows the exact command and an offline preview before execution.\nRequires terminal input. Type :back at any field to return to the task list, or :quit / Ctrl+C to exit.\nPasswords always use the hidden terminal prompt and are never printed in commands.\nGlobal options precede wizard: onec --color never wizard.")
 		return nil
 	}
 	if len(args) != 0 {
@@ -56,36 +62,47 @@ type wizardPrompt struct {
 
 // Read one byte at a time so no type-ahead password is buffered before the
 // existing hidden terminal prompt takes ownership of stdin.
+func (p wizardPrompt) readRawLine(label, fallback string) (string, error) {
+	fmt.Fprint(p.output, "  "+label)
+	if fallback != "" {
+		fmt.Fprint(p.output, " ["+terminalText(fallback)+"]")
+	}
+	fmt.Fprint(p.output, ": ")
+	var b strings.Builder
+	var one [1]byte
+	for {
+		n, err := p.input.Read(one[:])
+		if n == 1 {
+			if one[0] == '\n' {
+				break
+			}
+			b.WriteByte(one[0])
+			if b.Len() > 4096 {
+				return "", cliUsage(errors.New("wizard input exceeds 4096 bytes"))
+			}
+		}
+		if err != nil {
+			if errors.Is(err, io.EOF) {
+				return "", errWizardCancel
+			}
+			return "", err
+		}
+	}
+	return strings.TrimSuffix(b.String(), "\r"), nil
+}
+
 func (p wizardPrompt) line(label, fallback string, required bool) (string, error) {
 	for {
-		fmt.Fprint(p.output, "  "+label)
-		if fallback != "" {
-			fmt.Fprint(p.output, " ["+terminalText(fallback)+"]")
+		value, err := p.readRawLine(label, fallback)
+		if err != nil {
+			return "", err
 		}
-		fmt.Fprint(p.output, ": ")
-		var b strings.Builder
-		var one [1]byte
-		for {
-			n, err := p.input.Read(one[:])
-			if n == 1 {
-				if one[0] == '\n' {
-					break
-				}
-				b.WriteByte(one[0])
-				if b.Len() > 4096 {
-					return "", cliUsage(errors.New("wizard input exceeds 4096 bytes"))
-				}
-			}
-			if err != nil {
-				if errors.Is(err, io.EOF) {
-					return "", errWizardCancel
-				}
-				return "", err
-			}
-		}
-		value := strings.TrimSuffix(b.String(), "\r")
-		if strings.EqualFold(strings.TrimSpace(value), "q") {
+		trimmed := strings.TrimSpace(value)
+		if strings.EqualFold(trimmed, ":quit") {
 			return "", errWizardCancel
+		}
+		if strings.EqualFold(trimmed, ":back") {
+			return "", errWizardBack
 		}
 		if !utf8.ValidString(value) || strings.ContainsFunc(value, func(r rune) bool {
 			return unicode.IsControl(r) || r >= 0x202a && r <= 0x202e || r >= 0x2066 && r <= 0x2069
@@ -97,7 +114,7 @@ func (p wizardPrompt) line(label, fallback string, required bool) (string, error
 			value = fallback
 		}
 		if required && strings.TrimSpace(value) == "" {
-			fmt.Fprintln(p.output, "  This field is required.")
+			fmt.Fprintln(p.output, "  This field is required (type :back to return or :quit to exit).")
 			continue
 		}
 		return value, nil
@@ -106,11 +123,21 @@ func (p wizardPrompt) line(label, fallback string, required bool) (string, error
 
 func (p wizardPrompt) choice(label string, count, def int) (int, error) {
 	for {
-		value, err := p.line(label, strconv.Itoa(def), true)
+		value, err := p.readRawLine(label, strconv.Itoa(def))
 		if err != nil {
 			return 0, err
 		}
-		number, err := strconv.Atoi(value)
+		trimmed := strings.TrimSpace(value)
+		if strings.EqualFold(trimmed, "q") || strings.EqualFold(trimmed, ":quit") {
+			return 0, errWizardCancel
+		}
+		if strings.EqualFold(trimmed, "b") || strings.EqualFold(trimmed, ":back") {
+			return 0, errWizardBack
+		}
+		if trimmed == "" {
+			return def, nil
+		}
+		number, err := strconv.Atoi(trimmed)
 		if err == nil && number >= 0 && number <= count {
 			return number, nil
 		}
@@ -128,12 +155,16 @@ func wizardWith(input io.Reader, out, diagnostic io.Writer, invoke func([]string
 	p := wizardPrompt{input, diagnostic}
 	for {
 		fmt.Fprintln(diagnostic, "\n"+terminalAccent(diagnostic, "1;96", "  onec / Command wizard"))
-		fmt.Fprintln(diagnostic, "  q cancels any step. Passwords are excluded from the reusable command.\n\n  1 / Choose a task")
+		fmt.Fprintln(diagnostic, "  Type :back to return to this list, or :quit / Ctrl+C to exit.")
+		fmt.Fprintln(diagnostic, "  Passwords are never placed in generated commands.\n\n  Step 1/3 · Choose a task")
 		for i, action := range wizardActions {
-			fmt.Fprintf(diagnostic, "  %d  %s\n", i+1, action.title)
+			fmt.Fprintf(diagnostic, "  %2d  %s\n", i+1, action.title)
 		}
-		fmt.Fprintln(diagnostic, "  0  Exit")
+		fmt.Fprintln(diagnostic, "   0  Exit")
 		selected, err := p.choice("Choice", len(wizardActions), 0)
+		if errors.Is(err, errWizardBack) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
@@ -141,12 +172,15 @@ func wizardWith(input io.Reader, out, diagnostic io.Writer, invoke func([]string
 			return nil
 		}
 		action := wizardActions[selected-1]
-		fmt.Fprintln(diagnostic, "\n  2 / Configure")
+		fmt.Fprintf(diagnostic, "\n  Step 2/3 · Configure %s\n", action.title)
 		args, err := wizardArguments(p, action)
+		if errors.Is(err, errWizardBack) {
+			continue
+		}
 		if err != nil {
 			return err
 		}
-		fmt.Fprintln(diagnostic, "\n  3 / Review\n\n  Reusable command:")
+		fmt.Fprintln(diagnostic, "\n  Step 3/3 · Review\n\n  Reusable command:")
 		fmt.Fprintln(diagnostic, "  "+wizardCommand(append(append([]string(nil), args...), "--execute"), runtime.GOOS))
 		fmt.Fprintln(diagnostic, "\n  Offline preview:")
 		previewOut := out
@@ -155,19 +189,19 @@ func wizardWith(input io.Reader, out, diagnostic io.Writer, invoke func([]string
 		}
 		if err = invoke(args, previewOut, diagnostic); err != nil {
 			printCommandError(diagnostic, err)
-			fmt.Fprintln(diagnostic, "  Select the task again to correct its parameters.")
+			fmt.Fprintln(diagnostic, "  Select the task again to adjust parameters.")
 			continue
 		}
-		fmt.Fprintln(diagnostic, "\n  1  Execute once\n  2  Configure another command\n  0  Finish without execution")
+		fmt.Fprintln(diagnostic, "\n  1  Execute once\n  2  Back to task list\n  0  Exit without execution")
 		choice, err := p.choice("Next", 2, 0)
+		if errors.Is(err, errWizardBack) || choice == 2 {
+			continue
+		}
 		if err != nil {
 			return err
 		}
 		if choice == 0 {
 			return nil
-		}
-		if choice == 2 {
-			continue
 		}
 		fmt.Fprintln(diagnostic, "\n  Running...")
 		return invoke(append(args, "--execute"), out, diagnostic)
@@ -184,13 +218,13 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 		return err
 	}
 	if action.connection {
-		fmt.Fprintln(p.output, "  Connection: 1 - working process, 2 - cluster manager")
+		fmt.Fprintln(p.output, "  Connection: 1 - working process, 2 - cluster manager, 0 - back")
 		route, err := p.choice("Route", 2, 1)
 		if err != nil {
 			return nil, err
 		}
 		if route == 0 {
-			return nil, errWizardCancel
+			return nil, errWizardBack
 		}
 		if route == 1 {
 			err = ask("--worker", "Worker endpoint", "127.0.0.1:1560", true)
@@ -207,10 +241,10 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 	if action.login {
 		defaultMethod := 1
 		if runtime.GOOS == "windows" {
-			fmt.Fprintln(p.output, "  Login: 1 - current Windows identity, 2 - infobase username/password")
+			fmt.Fprintln(p.output, "  Login: 1 - current Windows identity, 2 - infobase username/password, 0 - back")
 		} else {
 			defaultMethod = 2
-			fmt.Fprintln(p.output, "  Login: 2 - infobase username/password (current Windows identity is unavailable)")
+			fmt.Fprintln(p.output, "  Login: 2 - infobase username/password (Windows identity unavailable), 0 - back")
 		}
 		var auth int
 		for {
@@ -220,7 +254,7 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 				return nil, err
 			}
 			if auth == 0 {
-				return nil, errWizardCancel
+				return nil, errWizardBack
 			}
 			if auth == 1 && runtime.GOOS != "windows" {
 				fmt.Fprintln(p.output, "  Current Windows identity is unavailable; choose 2 for infobase password login.")
@@ -229,7 +263,16 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 			break
 		}
 		if auth == 2 {
-			args = append(args, "--auth", "legacy")
+			fmt.Fprintln(p.output, "  Password protocol: 1 - legacy, 2 - v1, 3 - v2, 4 - v3, 0 - back")
+			proto, err := p.choice("Protocol", 4, 1)
+			if err != nil {
+				return nil, err
+			}
+			if proto == 0 {
+				return nil, errWizardBack
+			}
+			methods := []string{"", "legacy", "v1", "v2", "v3"}
+			args = append(args, "--auth", methods[proto])
 			if err := ask("--user", "Infobase username", "", true); err != nil {
 				return nil, err
 			}
@@ -244,6 +287,19 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 		if err := ask("--form", "Form name (Enter for default)", "", false); err != nil {
 			return nil, err
 		}
+		if action.command[1] == "ui" {
+			fmt.Fprintln(p.output, "  Workbench mode: 1 - read-only & no-context functions, 2 - allow field edits & context functions, 0 - back")
+			mode, err := p.choice("Mode", 2, 1)
+			if err != nil {
+				return nil, err
+			}
+			if mode == 0 {
+				return nil, errWizardBack
+			}
+			if mode == 2 {
+				args = append(args, "--allow-edit")
+			}
+		}
 		if action.command[1] == "run" {
 			if err := ask("--method", "Exported server function without context", "", true); err != nil {
 				return nil, err
@@ -256,13 +312,13 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 	}
 	switch strings.Join(action.command, " ") {
 	case "checklist":
-		fmt.Fprintln(p.output, "  Targets: 1 - one IP/domain, 2 - UTF-8 host list")
+		fmt.Fprintln(p.output, "  Targets: 1 - one IP/domain, 2 - UTF-8 host list, 0 - back")
 		source, err := p.choice("Target source", 2, 1)
 		if err != nil {
 			return nil, err
 		}
 		if source == 0 {
-			return nil, errWizardCancel
+			return nil, errWizardBack
 		}
 		if source == 1 {
 			err = ask("--target", "Target IP or domain", "", true)
@@ -298,9 +354,35 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 		if err := ask("--agent", "Server-agent endpoint", "127.0.0.1:1540", true); err != nil {
 			return nil, err
 		}
+	case "admin sessions":
+		if err := ask("--agent", "Server-agent endpoint", "127.0.0.1:1540", true); err != nil {
+			return nil, err
+		}
+		if err := ask("--cluster", "Cluster UUID", "", true); err != nil {
+			return nil, err
+		}
 	case "web enum":
 		if err := ask("--url", "Publication directory URL", "", true); err != nil {
 			return nil, err
+		}
+	case "web login":
+		if err := ask("--url", "Publication directory URL", "", true); err != nil {
+			return nil, err
+		}
+		if err := ask("--user", "Infobase username", "", true); err != nil {
+			return nil, err
+		}
+		fmt.Fprintln(p.output, "  Web auth mode: 1 - auto, 2 - legacy, 3 - v1, 4 - v3, 0 - back")
+		mode, err := p.choice("Auth mode", 4, 1)
+		if err != nil {
+			return nil, err
+		}
+		if mode == 0 {
+			return nil, errWizardBack
+		}
+		modes := []string{"", "auto", "legacy", "v1", "v3"}
+		if mode != 1 {
+			args = append(args, "--auth", modes[mode])
 		}
 	}
 	if action.command[0] != "web" {

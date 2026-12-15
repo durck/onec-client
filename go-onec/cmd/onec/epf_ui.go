@@ -18,10 +18,10 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 	flags, common := newCommandFlags("onec epf ui", out)
 	options := addEPFFlags(flags, "methods")
 	flags.BoolVar(&options.confirmOpen, "confirm-open", false, "explicitly accept this EPF's opening warning once; the platform may retain this decision")
-	duration := flags.Duration("duration", 20*time.Minute, "maximum UI session lifetime; closing a tab does not log out")
+	duration := flags.Duration("session-timeout", 20*time.Minute, "maximum UI session lifetime; closing a tab does not log out")
 	port := flags.Int("port", 0, "local IPv4 loopback port; 0 selects a free port")
 	language := flags.String("language", "ru", "form presentation language")
-	interactive := flags.Bool("interactive", false, "enable scalar field edits and exported context functions when the form metadata matches the supported schema")
+	interactive := flags.Bool("allow-edit", false, "enable scalar field edits and exported context functions when the form metadata matches the supported schema")
 	if help, err := parseCommandFlags(flags, args); help || err != nil {
 		return err
 	}
@@ -167,7 +167,7 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 	server := &http.Server{Handler: ui, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: cfg.Timeout + 5*time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, BaseContext: func(net.Listener) context.Context { return lifetime }}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
-	if _, err := fmt.Fprintf(diagnostic, "EPF UI: %s\nSession lifetime: %s. Use the \"Завершить сеанс\" button or Ctrl+C; closing the browser tab alone does not log out.\n", ui.URL(), *duration); err != nil {
+	if _, err := fmt.Fprintf(diagnostic, "EPF UI: %s\nSession lifetime: %s. Use the \"Close session\" button or Ctrl+C; closing the browser tab alone does not log out.\n", ui.URL(), *duration); err != nil {
 		cancel()
 		_ = server.Close()
 		return finish(err)

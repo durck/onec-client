@@ -33,7 +33,7 @@ func runInfobasesWith(args []string, out, diagnostic io.Writer, list infobaseLis
 	f.StringVar(&cfg.Version, "client-version", "8.3.18.1208", "advertised build; compatibility with other builds is unverified")
 	f.StringVar(&transportPolicy, "transport-policy", "plain", transportPolicyHelp)
 	f.DurationVar(&cfg.Timeout, "timeout", 20*time.Second, "total operation timeout; cleanup has a separate bounded timeout")
-	f.BoolVar(&apply, "apply", false, "perform the read-only network request")
+	f.BoolVar(&apply, "execute", false, "perform the read-only network request; otherwise preview only")
 	if help, err := parseCommandFlags(f, args); help || err != nil {
 		return err
 	}

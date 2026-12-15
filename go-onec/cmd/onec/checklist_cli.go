@@ -163,7 +163,7 @@ func runChecklistWith(args []string, out, diagnostic io.Writer, deps checklistDe
 	f.DurationVar(&o.TotalTimeout, "total-timeout", 30*time.Minute, "whole-run timeout, up to 24h; save partial results on cancellation")
 	f.DurationVar(&o.Interval, "interval", time.Second, "minimum delay between credential checks, 0..1m")
 	f.IntVar(&o.MaxAttempts, "max-attempts", 1000, "maximum credential checks, 1..100000; accepted admin credentials are reused for inventory")
-	f.BoolVar(&execute, "apply", false, "perform network checks; otherwise preview only")
+	f.BoolVar(&execute, "execute", false, "perform network checks; otherwise preview only")
 	f.BoolVar(&failOnFindings, "fail-on-findings", false, "exit 1 when empty credentials are accepted; incomplete runs always exit 1")
 	// Support the convenient leading positional host without changing common flag parsing.
 	var positional string

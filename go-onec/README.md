@@ -2,8 +2,8 @@
 
 Build and launch the CLI using the [quick start](../README.md#quick-start).
 Examples below run from `go-onec`; replace endpoints and database names with
-your own. Network commands preview unless `--execute` is supplied (`--apply`
-is a compatible alias). Library methods perform their operations immediately.
+your own. Network commands preview unless `--execute` is supplied. Library
+methods perform their operations immediately.
 
 ## Choose a command
 

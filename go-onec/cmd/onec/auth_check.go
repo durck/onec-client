@@ -221,10 +221,8 @@ func authCheckCase(ctx context.Context, cfg onec.Config, credentials onec.Creden
 }
 
 func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
-	flags, options := newCommandFlags("onec auth-check", out)
+	flags, options := newCommandFlagsWith("onec auth-check", out, commandFlagProfile{noManager: true, noAuth: true, noOSCreds: true})
 	options.auth = "legacy"
-	flags.Lookup("auth").DefValue = "legacy"
-	flags.Lookup("auth").Usage = "input prompt mode; leave legacy and select protocols with --methods"
 	flags.Lookup("timeout").Usage = "timeout per acceptance case; cleanup has an independent deadline"
 	var methodsRaw, reportPath, fixturePath string
 	var extended, confirmEPF bool
@@ -239,10 +237,6 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 	methods, err := checkMethods(methodsRaw)
 	if err != nil {
 		return cliUsage(err)
-	}
-	if options.auth != "legacy" || options.ticketFile != "" || options.kerberosSPN != "" || options.kdc != "" ||
-		options.ntlm != "" || options.ntlmUser != "" || options.ntlmDomain != "" || options.ntlmSecretStdin {
-		return cliUsage(errors.New("auth-check accepts one infobase username/password; select protocols with --methods"))
 	}
 	if options.worker == "" {
 		return cliUsage(errors.New("auth-check requires an explicit --worker endpoint"))

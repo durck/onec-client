@@ -57,24 +57,24 @@ operation failures exit 1. Compact lists show 20 rows and report omissions;
 use verbose or JSON output for all rows. Decimal/integer JSON values retain
 precision, and untrusted strings are escaped for terminal display.
 
-## Option aliases
+## Canonical option names
 
-| Preferred | Original alias | Meaning |
-| --- | --- | --- |
-| `--manager` | `--server` | Cluster manager host:port |
-| `--database` | `--base` | Infobase name |
-| `--file` | `--epf` | EPF path |
-| `--upload-mode` | `--upload` | EPF upload route |
-| `--allow-edit` | `--interactive` | Supported workbench field edits/context calls |
-| `--session-timeout` | `--duration` | Browser session lifetime |
-| `--execute` | `--apply` | Perform the network operation |
+| Option | Meaning |
+| --- | --- |
+| `--manager` | Cluster manager host:port |
+| `--database` | Infobase name |
+| `--file` | EPF path |
+| `--upload-mode` | EPF upload route |
+| `--allow-edit` | Supported workbench field edits/context calls |
+| `--session-timeout` | Browser session lifetime |
+| `--report-file` | New report file path (`checklist`, `login-batch`, `auth-check`, `web enum`) |
+| `--execute` | Perform the network operation |
 
-Use one spelling per option; mixing both is rejected. Boolean false uses
-`--execute=false`, not `--execute false`. Network previews do not read EPFs,
-prompt for interactive credentials or connect (`login-batch` preview validates
-supplied `--users-file`/`--passwords-file` counts locally without connecting).
-`--timeout` bounds the operation; `--session-timeout` separately bounds the
-browser session.
+Boolean false uses `--execute=false`, not `--execute false`. Network previews do
+not read EPFs, prompt for interactive credentials or connect (`login-batch`
+preview validates supplied `--users-file`/`--passwords-file` counts locally
+without connecting). `--timeout` bounds the operation; `--session-timeout`
+separately bounds the browser session.
 
 ## Tab completion
 

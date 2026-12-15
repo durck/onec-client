@@ -7,34 +7,63 @@ import (
 	"testing"
 )
 
-func TestReadableFlagAliasesPreservePreview(t *testing.T) {
-	old := []string{"epf", "ui", "--server", "192.0.2.1:1541", "--base", "example", "--epf", "missing.epf", "--upload", "extmd", "--interactive", "--duration", "10m"}
+func TestCanonicalEPFUIPreviewAndLegacyAliasRemoval(t *testing.T) {
 	modern := []string{"epf", "ui", "--manager", "192.0.2.1:1541", "--database", "example", "--file", "missing.epf", "--upload-mode", "extmd", "--allow-edit", "--session-timeout", "10m", "--execute=false"}
-	var results [2]bytes.Buffer
-	for i, args := range [][]string{old, modern} {
-		var diagnostic bytes.Buffer
-		if err := run(args, &results[i], &diagnostic); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if results[0].String() != results[1].String() {
-		t.Fatalf("aliases changed preview:\n%s\n%s", results[0].String(), results[1].String())
+	var out, diagnostic bytes.Buffer
+	if err := run(modern, &out, &diagnostic); err != nil {
+		t.Fatal(err)
 	}
 	var preview map[string]any
-	if err := json.Unmarshal(results[1].Bytes(), &preview); err != nil || preview["network_requests_sent"] != false {
+	if err := json.Unmarshal(out.Bytes(), &preview); err != nil || preview["network_requests_sent"] != false {
 		t.Fatal("preview must remain machine-readable and offline")
+	}
+	for _, legacy := range [][]string{
+		{"login", "--server", "192.0.2.1:1541"},
+		{"login", "--base", "example"},
+		{"login", "--apply"},
+		{"epf", "ui", "--epf", "missing.epf"},
+		{"epf", "ui", "--upload", "extmd"},
+		{"epf", "ui", "--interactive"},
+		{"epf", "ui", "--duration", "10m"},
+		{"web", "enum", "--url", "https://example.invalid/demo/", "--out", "r.json"},
+	} {
+		out.Reset()
+		diagnostic.Reset()
+		err := run(legacy, &out, &diagnostic)
+		if err == nil || commandExitCode(err) != 2 || out.Len() != 0 {
+			t.Fatalf("legacy flag was accepted: %v err=%v", legacy, err)
+		}
 	}
 }
 
-func TestFlagAliasesRejectAmbiguousSpellings(t *testing.T) {
-	for _, args := range [][]string{
-		{"login", "--database", "example", "--base", "other"},
-		{"login", "--execute=false", "--apply"},
-		{"admin", "clusters", "--execute=false", "--apply"},
+func TestDeadFlagsAbsentFromScopedCommands(t *testing.T) {
+	for _, tc := range []struct {
+		command []string
+		absent  []string
+		present []string
+	}{
+		{[]string{"users"}, []string{"--auth", "--user", "--password-stdin"}, []string{"--manager", "--worker", "--database", "--transport"}},
+		{[]string{"settings"}, []string{"--auth", "--user", "--password-stdin"}, []string{"--manager", "--worker", "--database", "--transport"}},
+		{[]string{"auth-check"}, []string{"--manager", "--auth", "--ticket-file", "--ntlm"}, []string{"--worker", "--methods", "--report-file"}},
+		{[]string{"login-batch"}, []string{"--user", "--ticket-file", "--ntlm"}, []string{"--auth", "--mode", "--users-file", "--password-stdin"}},
+		{[]string{"web", "enum"}, []string{"--out"}, []string{"--url", "--assets", "--insecure", "--report-file"}},
+		{[]string{"web", "login"}, nil, []string{"--url", "--insecure", "--allow-http", "--user"}},
+		{[]string{"ports", "scan"}, nil, []string{"--host", "--ports", "--roles", "--local-process"}},
 	} {
 		var out, diagnostic bytes.Buffer
-		if err := run(args, &out, &diagnostic); err == nil || out.Len() != 0 {
-			t.Fatalf("ambiguous options accepted: %v", args)
+		if err := run(append([]string{"--verbose", "help"}, tc.command...), &out, &diagnostic); err != nil {
+			t.Fatalf("%v: %v", tc.command, err)
+		}
+		help := out.String()
+		for _, flag := range tc.absent {
+			if strings.Contains(help, "  "+flag+" ") || strings.Contains(help, "  "+flag+"\n") {
+				t.Errorf("%v help should not expose dead flag %s", tc.command, flag)
+			}
+		}
+		for _, flag := range tc.present {
+			if !strings.Contains(help, "  "+flag+" ") && !strings.Contains(help, "  "+flag+"\n") {
+				t.Errorf("%v help missing expected flag %s", tc.command, flag)
+			}
 		}
 	}
 }
@@ -44,7 +73,7 @@ func TestHelpTopicAndGroupedFlags(t *testing.T) {
 	if err := run([]string{"--verbose", "help", "epf", "ui"}, &out, &diagnostic); err != nil {
 		t.Fatal(err)
 	}
-	help := out.String() + diagnostic.String()
+	help := out.String()
 	last := -1
 	for _, heading := range []string{"Processing", "Connection", "Authentication", "Windows credentials", "Session", "Execution"} {
 		i := strings.Index(help, heading+"\n")
@@ -53,7 +82,7 @@ func TestHelpTopicAndGroupedFlags(t *testing.T) {
 		}
 		last = i
 	}
-	for _, want := range []string{"--file", "--database", "--allow-edit", "--execute", "--epf", "--interactive", "--apply", "20m0s"} {
+	for _, want := range []string{"--file", "--database", "--allow-edit", "--execute", "--session-timeout", "--confirm-open", "20m0s"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help missing %s", want)
 		}
@@ -70,9 +99,12 @@ func TestAllHelpRemainsOffline(t *testing.T) {
 			if err := run(append(strings.Fields(command), "--help"), &out, &diagnostic); err != nil {
 				t.Fatal(err)
 			}
-			help := out.String() + diagnostic.String()
+			help := out.String()
 			if !strings.Contains(help, "Usage: onec "+command) || !strings.Contains(help, "--help") {
 				t.Fatalf("incomplete help: %s", help)
+			}
+			if diagnostic.Len() != 0 {
+				t.Fatalf("help leaked to stderr: %s", diagnostic.String())
 			}
 		})
 	}
@@ -104,7 +136,7 @@ func TestEveryCommandHelpIsOfflineAndComplete(t *testing.T) {
 				if err := run(append(args, command...), &out, &diagnostic); err != nil {
 					t.Fatal(command, err)
 				}
-				help := out.String() + diagnostic.String()
+				help := out.String()
 				if !strings.Contains(help, "Usage: onec "+strings.Join(command, " ")) || strings.Contains(help, "\x1b[") {
 					t.Fatalf("invalid help for %v: %s", command, help)
 				}

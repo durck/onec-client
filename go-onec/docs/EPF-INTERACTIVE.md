@@ -18,7 +18,7 @@ From the module directory:
 ```
 
 Open the loopback URL printed on stderr. Edit **Text**, select **ProcessText**,
-and click **Вызвать функцию**. The returned value and **Server result** become
+and click **Call function** (or **Call & send 1 edit**). The returned value and **Server result** become
 `server:<text>`; **Completed calls** increments. The original form button stays
 disabled: the workbench's separate function panel performs the call.
 
@@ -29,7 +29,7 @@ call. The error is reported even if state recovery succeeds. A subsequent
 
 Without `--allow-edit`, the read-only snapshot and no-context function
 panel remain the default. Without `--execute`, both modes only print a plan.
-Use **Завершить сеанс**, Ctrl+C, or the duration limit to release the form and
+Use **Close session**, Ctrl+C, or the session timeout to release the form and
 log out; closing the browser tab alone does not release the session.
 
 ## Library

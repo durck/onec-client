@@ -81,7 +81,10 @@ func runAdminWithInput(args []string, out, diagnostic io.Writer, execute adminRu
 	f := flag.NewFlagSet("onec admin "+operation, flag.ContinueOnError)
 	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintf(out, "Usage: onec admin %s [options]\nPreview performs no network, credential or security-provider access.\n", operation)
+		fmt.Fprintf(out, "Usage: onec admin %s [options]\n", operation)
+		if description := commandDescription("onec admin " + operation); description != "" {
+			printHelpText(out, description, "")
+		}
 		printFlagGroups(f, out)
 	}
 	var cfg onec.AdminConfig
@@ -101,7 +104,7 @@ func runAdminWithInput(args []string, out, diagnostic io.Writer, execute adminRu
 	f.StringVar(&cfg.Transport, "transport", defaultTransport, "windows current-session or anonymous transport; no fallback")
 	f.StringVar(&transportPolicy, "transport-policy", "plain", transportPolicyHelp)
 	f.DurationVar(&cfg.Timeout, "timeout", 20*time.Second, "operation timeout, positive and at most 5m; cleanup is separately bounded")
-	f.BoolVar(&apply, "apply", false, "execute the selected request, including mutations; otherwise preview only")
+	f.BoolVar(&apply, "execute", false, "execute the selected request, including mutations; otherwise preview only")
 	addAdminAuthFlags(f, "agent", &agent)
 	if clusterScoped {
 		f.StringVar(&request.ClusterID, "cluster", "", "required explicit cluster UUID; no default or wildcard selection")

@@ -14,21 +14,21 @@ From `go-onec` in PowerShell:
 ./bin/onec.exe web enum --url https://example.invalid/demo/ru_RU/
 
 # Perform the profile and save a new JSON report alongside the readable table.
-./bin/onec.exe web enum --url https://example.invalid/demo/ru_RU/ --apply --out first.json
+./bin/onec.exe web enum --url https://example.invalid/demo/ru_RU/ --execute --report-file first.json
 
 # Include seven known static assets; scripts are parsed as data, never executed.
-./bin/onec.exe web enum --url https://example.invalid/demo/ru_RU/ --assets --apply --json
+./bin/onec.exe web enum --url https://example.invalid/demo/ru_RU/ --assets --execute --json
 
 # Compare selected metadata with a complete report using identical URL/options.
-./bin/onec.exe web enum --url https://example.invalid/demo/ru_RU/ --apply --baseline first.json --out second.json --fail-on-findings
+./bin/onec.exe web enum --url https://example.invalid/demo/ru_RU/ --execute --baseline first.json --report-file second.json --fail-on-findings
 
 ./bin/onec.exe web enum --help
-./bin/onec.exe web completion powershell
+./bin/onec.exe completion powershell
 ```
 
 Flags are explicit; no account, proxy, cookie, environment or configuration-file
 credentials are consumed. `--json` emits only the report to stdout; errors go
-to stderr. `--out` refuses an existing destination **before network access**.
+to stderr. `--report-file` refuses an existing destination **before network access**.
 Do not commit reports: publication names, certificate names, authentication
 settings and selected IIS paths may describe private infrastructure.
 
@@ -136,9 +136,9 @@ differences is not a security verdict. Incomplete reports cannot be baselines.
 Exit codes for this command: `0` complete operation/preview/help; `1` operational
 failure, or warning findings when `--fail-on-findings` is supplied; `2` invalid
 arguments or incompatible baseline. Warning findings do not fail by default.
-The `web completion` subcommand is an alias for `onec completion` and emits
-command-aware completion snippets for bash, zsh, fish and PowerShell; it does
-not install or execute them.
+Use `onec completion <powershell|bash|zsh|fish>` to emit command-aware
+completion snippets for bash, zsh, fish and PowerShell; it does not install or
+execute them.
 
 ## Basic authentication and provenance
 

@@ -1,60 +1,116 @@
 <!doctype html>
-<html lang="ru">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark">
-  <title>1C · Рабочее пространство</title>
+  <title>1C · Form Workbench</title>
   <link rel="stylesheet" href="style.css">
   <script src="app.js" defer></script>
 </head>
 <body>
-  <a class="skip-link" href="#workspace">Перейти к форме</a>
+  <a class="skip-link" href="#workspace">Skip to form</a>
   <header class="topbar">
-    <a class="brand" href="#workspace"><span class="mark">1C</span><span>Клиент<span class="brand-subtitle">Рабочее пространство</span></span></a>
-    <span class="connection-label"><span class="dot"></span>Локальный интерфейс</span>
-    <button id="close" class="secondary danger">Завершить сеанс</button>
+    <a class="brand" href="#workspace"><span class="mark">1C</span><span>Client<span class="brand-subtitle">Form Workbench</span></span></a>
+    <span class="connection-label"><span class="dot"></span>Local loopback UI</span>
+    <span id="call-count" class="badge">Calls: 0</span>
+    <button id="close" class="secondary danger" type="button">Close session</button>
   </header>
   <div class="shell">
-    <aside class="sidebar" aria-label="Навигация">
-      <p class="eyebrow">ВНЕШНЯЯ ОБРАБОТКА</p>
+    <aside class="sidebar" aria-label="Navigation">
+      <p class="eyebrow">EXTERNAL PROCESSING</p>
       <nav>
-        <a class="nav-link active" href="#workspace"><span aria-hidden="true">▤</span>Форма</a>
-        <a class="nav-link" href="#function-panel"><span aria-hidden="true">ƒ</span>Серверные функции</a>
-        <a class="nav-link" href="#session-details"><span aria-hidden="true">ⓘ</span>О сеансе</a>
+        <a class="nav-link active" href="#workspace"><span aria-hidden="true">▤</span>Form</a>
+        <a class="nav-link" href="#function-panel"><span aria-hidden="true">ƒ</span>Server Functions</a>
+        <a class="nav-link" href="#session-details"><span aria-hidden="true">ⓘ</span>Session Info</a>
       </nav>
-      <div class="sidebar-note"><span class="dot"></span>Прямое подключение к 1С<p>Независимый клиент на Go</p></div>
+      <div class="sidebar-note"><span class="dot"></span>Direct 1C connection<p>Independent Go client</p></div>
     </aside>
     <main id="workspace" tabindex="-1">
-      <div class="page-heading"><div><p class="eyebrow">ОБРАБОТКИ / РАБОЧАЯ ФОРМА</p><h1>Внешняя обработка</h1><p class="subtitle">Данные формы и вызов серверных функций в одном месте.</p></div><span id="mode-badge" class="badge">Загрузка…</span></div>
-      <div id="status" role="status" aria-live="polite" class="status">Загружаю описание формы…</div>
+      <div class="page-heading">
+        <div>
+          <p class="eyebrow">PROCESSING / MANAGED FORM</p>
+          <h1>External Processing</h1>
+          <p class="subtitle">Inspect form state and call exported server functions in one place.</p>
+        </div>
+        <span id="mode-badge" class="badge">Loading…</span>
+      </div>
+      <div id="status" role="status" aria-live="polite" class="status">Loading form state…</div>
       <div class="columns">
         <section class="panel" aria-labelledby="form-title">
-          <div class="section-heading"><div><p class="eyebrow">ДАННЫЕ</p><h2 id="form-title">Форма</h2></div><span id="draft-count" class="badge warning" hidden></span></div>
+          <div class="section-heading">
+            <div><p class="eyebrow">DATA</p><h2 id="form-title">Form</h2></div>
+            <div class="draft-actions">
+              <span id="draft-count" class="badge warning" hidden></span>
+              <button id="reset-edits" class="secondary small" type="button" hidden>Reset edits</button>
+            </div>
+          </div>
           <div id="form" class="form-preview"></div>
           <div id="warnings" class="notes"></div>
         </section>
         <section id="function-panel" class="panel function-panel" aria-labelledby="function-title">
-          <div class="section-heading"><div><p class="eyebrow">ДЕЙСТВИЯ</p><h2 id="function-title">Серверная функция</h2></div><span class="function-icon" aria-hidden="true">ƒ</span></div>
-          <p id="call-description" class="hint">Отдельный вызов функции без контекста формы.</p>
-          <label for="method">Функция</label><select id="method" disabled><option value="">Загрузка функций…</option></select>
+          <div class="section-heading">
+            <div><p class="eyebrow">ACTIONS</p><h2 id="function-title">Server Function</h2></div>
+            <span class="function-icon" aria-hidden="true">ƒ</span>
+          </div>
+          <p id="call-description" class="hint">Invoke an exported server function without form context.</p>
+          <label for="method">Function</label>
+          <select id="method" disabled><option value="">Loading functions…</option></select>
           <p id="method-note" class="hint"></p>
           <div id="argument-controls">
-            <div class="argument-heading"><h3>Аргументы</h3><div class="mode-select"><label for="argument-mode">Ввод</label><select id="argument-mode"><option value="fields">Поля</option><option value="json">JSON</option></select></div></div>
-            <div id="argument-fields"><div id="argument-list"></div><p id="arguments-empty" class="empty-note">Без аргументов. Добавьте их, если функция ожидает значения.</p><button id="add-argument" class="secondary small" type="button">+ Добавить аргумент</button></div>
-            <div id="argument-json" hidden><label for="arguments">Массив аргументов</label><textarea id="arguments" rows="5" spellcheck="false" aria-describedby="json-hint">[]</textarea><p id="json-hint" class="hint">Строка: "текст" · Число: {"type":"number","value":"12.50"}. Логические значения и даты задаются объектами с type boolean или date.</p></div>
+            <div class="argument-heading">
+              <div class="argument-title-group">
+                <h3>Arguments</h3>
+                <span id="arg-count-badge" class="badge" hidden></span>
+              </div>
+              <div class="mode-select">
+                <label for="argument-mode">Mode</label>
+                <select id="argument-mode"><option value="fields">Fields</option><option value="json">JSON</option></select>
+              </div>
+            </div>
+            <div id="argument-fields">
+              <div id="argument-list"></div>
+              <p id="arguments-empty" class="empty-note">No arguments. Add them if the selected function expects parameters.</p>
+              <div class="argument-buttons">
+                <button id="add-argument" class="secondary small" type="button">+ Add argument</button>
+                <button id="match-arguments" class="secondary small" type="button" hidden>Match expected count</button>
+              </div>
+            </div>
+            <div id="argument-json" hidden>
+              <label for="arguments">Arguments JSON array</label>
+              <textarea id="arguments" rows="5" spellcheck="false" aria-describedby="json-hint">[]</textarea>
+              <p id="json-hint" class="hint">String: "text" · Number: {"type":"number","value":"12.50"} · Boolean: {"type":"boolean","value":true} · Date: {"type":"date","value":"2026-10-23T12:00:00"}</p>
+            </div>
           </div>
-          <div class="call-actions"><button id="call" disabled>Вызвать функцию</button><span class="hint">Один вызов · без автоповтора</span></div>
-          <div class="result-heading"><h3>Результат</h3><span id="result-state" class="result-state">Нет вызовов</span></div>
-          <pre id="result" tabindex="0" aria-label="Результат вызова">Здесь появится ответ сервера.</pre>
-          <details class="method-details"><summary>Все методы формы <span id="method-total" class="count"></span></summary><div id="methods"></div></details>
+          <div class="call-actions">
+            <button id="call" type="button" disabled>Call function</button>
+            <span class="hint">Single call · no auto-retry · Ctrl+Enter</span>
+          </div>
+          <div class="result-heading">
+            <h3>Result</h3>
+            <div class="result-tools">
+              <span id="result-state" class="result-state">No calls yet</span>
+              <button id="copy-result" class="secondary small" type="button" hidden>Copy</button>
+            </div>
+          </div>
+          <pre id="result" tabindex="0" aria-label="Call result">Server response will appear here.</pre>
+          <details class="method-details">
+            <summary>All form methods <span id="method-total" class="count"></span></summary>
+            <div id="methods"></div>
+          </details>
         </section>
       </div>
       <details id="session-details" class="panel session-details">
-        <summary>Возможности и завершение сеанса</summary>
-        <div class="session-copy"><h3>Поддержка формы</h3><p id="scope-note">Показано начальное состояние формы. Клиентские обработчики BSL, команды кнопок, таблицы и точная раскладка пока не исполняются. Кнопки исходной формы отключены.</p><p id="state-note">После вызова функции снимок формы остаётся начальным.</p><h3>Завершение</h3><p>Нажмите «Завершить сеанс», остановите CLI или дождитесь заданного срока. Закрытие вкладки не завершает сеанс 1С. Подтверждение выхода отображается в отчёте CLI.</p></div>
+        <summary>Capabilities and session shutdown</summary>
+        <div class="session-copy">
+          <h3>Form support</h3>
+          <p id="scope-note">Shows the initial server state of the form. Client BSL handlers, button commands, tables and exact layout are not executed. Original form buttons remain disabled.</p>
+          <p id="state-note">After a no-context call, the form snapshot remains at its initial state.</p>
+          <h3>Shutdown</h3>
+          <p>Click “Close session”, stop the CLI with Ctrl+C, or wait for the session timeout. Closing the browser tab alone does not log out of 1C. Final form-close and logout confirmation appears in the CLI report.</p>
+        </div>
       </details>
-      <footer>EPF · Управляемые формы<span>Ограниченная поддержка функций платформы</span></footer>
+      <footer>EPF · Managed Forms<span>Bounded server-protocol subset</span></footer>
     </main>
   </div>
 </body>

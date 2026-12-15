@@ -15,13 +15,13 @@ From `go-onec`:
 ./bin/onec.exe web login --url https://example.invalid/demo/ru_RU/ --user TestUser
 
 # One login with a hidden password prompt, followed by logout.
-./bin/onec.exe web login --url https://example.invalid/demo/ru_RU/ --user TestUser --apply
+./bin/onec.exe web login --url https://example.invalid/demo/ru_RU/ --user TestUser --execute
 
 # Service authentication; the URL is the publication root, without /ru_RU/.
-./bin/onec.exe web basic-check --url https://example.invalid/demo/ --user TestUser --apply
+./bin/onec.exe web basic-check --url https://example.invalid/demo/ --user TestUser --execute
 
 # An explicit protocol when the publication's client contract is unavailable.
-./bin/onec.exe web login --url https://example.invalid/demo/ru_RU/ --user TestUser --auth v3 --apply
+./bin/onec.exe web login --url https://example.invalid/demo/ru_RU/ --user TestUser --auth v3 --execute
 ```
 
 `--password-stdin` reads UTF-8 input (maximum 4096 bytes) for automation. Only one

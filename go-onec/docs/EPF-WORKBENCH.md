@@ -23,7 +23,7 @@ credentials. For a reviewed file, `--confirm-open` permits one explicit
 and a second upload of those same bytes. The platform may retain the decision
 after logout. Without this option, an opening warning stops setup.
 
-Use **Завершить сеанс**, Ctrl+C or the lifetime limit to finish; closing a browser
+Use **Close session**, Ctrl+C or the lifetime limit to finish; closing a browser
 tab does not log out. Lifetime defaults to 20 minutes, with an 8-hour maximum.
 The CLI drains calls, closes the form/session and reports each cleanup outcome.
 `lifecycle_success` covers setup/cleanup, while `ui.calls_confirmed` covers calls.
