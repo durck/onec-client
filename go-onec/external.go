@@ -191,16 +191,7 @@ func (c *Client) jsonRequestDecoded(ctx context.Context, target string, payload 
 	if e != nil {
 		return nil, errors.New("cannot encode application payload")
 	}
-	n, e := c.peekSync()
-	if e != nil {
-		return nil, e
-	}
-	p, e := c.pdu("POST", target, body, "application/json; charset=utf-8", "application/json", c.session.raw, n)
-	if e != nil {
-		return nil, e
-	}
-	c.lastSync = n
-	h, e := c.exchangeHTTP(ctx, p)
+	h, _, e := c.postApplicationJSON(ctx, target, body)
 	if e != nil {
 		return nil, e
 	}
@@ -209,6 +200,26 @@ func (c *Client) jsonRequestDecoded(ctx context.Context, target string, payload 
 		return nil, e
 	}
 	return applicationResponse(doc)
+}
+
+// postApplicationJSON consumes one application sequence number on the first
+// write, even if the response fails. The caller holds c.mu for the exchange.
+func (c *Client) postApplicationJSON(ctx context.Context, target string, body []byte) (*wire.HTTP, bool, error) {
+	n, err := c.peekSync()
+	if err != nil {
+		return nil, false, err
+	}
+	pdu, err := c.pdu("POST", target, body, "application/json; charset=utf-8", "application/json", c.session.raw, n)
+	if err != nil {
+		return nil, false, err
+	}
+	before := c.connection.sent
+	h, err := c.exchangeHTTP(ctx, pdu)
+	submitted := c.connection.sent > before
+	if submitted {
+		c.lastSync = n
+	}
+	return h, submitted, err
 }
 
 func applicationResponse(doc map[string]any) (map[string]any, error) {

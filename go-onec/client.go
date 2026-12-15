@@ -197,9 +197,14 @@ func (c *Client) sendHTTP(ctx context.Context, pdu, token []byte, security bool)
 		return wire.HTTPReply{}, e
 	}
 	defer clear(p)
-	c.connection.counter = nextCounter
-	c.httpStarted = true
+	before := c.connection.sent
 	r, e := c.connection.exchange(ctx, p)
+	// Cancellation during encoding can leave the connection reusable. Only a
+	// write consumes the RPC number and switches subsequent requests to continuation framing.
+	if c.connection.sent > before {
+		c.connection.counter = nextCounter
+		c.httpStarted = true
+	}
 	if e != nil {
 		return wire.HTTPReply{}, e
 	}

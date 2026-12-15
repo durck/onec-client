@@ -152,7 +152,8 @@ func (c *Client) CallWithContext(ctx context.Context, form Form, method string, 
 	doc, applicationException, submitted, err := c.contextRequest(ctx, "call", payload)
 	result.Submitted = submitted
 	if err != nil {
-		if !submitted {
+		// A zero-byte write failure can still retire the underlying transport.
+		if !submitted && c.connection.sync {
 			return result, err
 		}
 		if applicationException {

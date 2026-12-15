@@ -158,9 +158,9 @@ function renderElement(element, parent) {
         if (value === original) pendingEdits.delete(canonical); else pendingEdits.set(canonical,value);
         for (const other of fieldInputs.get(canonical)) if (other !== input) { other.value = value; if (isBoolean) other.checked = input.checked; }
         updateDraftCount();
-        setStatus(pendingEdits.size ? 'Есть изменения. Они отправятся вместе с выбранной функцией.' : 'Состояние формы синхронизировано.', pendingEdits.size ? 'warning' : 'success');
+        setStatus(pendingEdits.size ? 'Есть изменения. Они отправятся при вызове функции с контекстом формы.' : 'Состояние формы синхронизировано.', pendingEdits.size ? 'warning' : 'success');
       });
-      box.append(node('p','Изменение отправляется при вызове функции.','hint'));
+      box.append(node('p','Изменение отправляется при вызове функции с контекстом формы.','hint'));
     }
   } else if (element.kind === 'button') {
     const button = node('button', element.title || element.name, 'secondary'); button.disabled = true; button.title = 'Требуется клиентский обработчик 1С'; box.append(button);
@@ -191,7 +191,7 @@ async function init() {
   try {
     const model = await api('api/state'); contextState = model.context || null;
     if (contextState) {
-      $('call-description').textContent = 'Функции с контекстом формы. Изменённые поля отправляются вместе с вызовом.';
+      $('call-description').textContent = 'Изменённые поля отправляются только при вызове функции с контекстом формы.';
       $('scope-note').textContent = 'Поддерживаются строки, числа, логические значения, даты и аргументы серверных функций. Применяются поддержанные изменения заголовка, видимости и доступности полей. Клиентские обработчики BSL, штатные кнопки, таблицы и точная раскладка здесь не исполняются.';
       $('state-note').textContent = 'После подтверждённого вызова применяются серверные изменения. При неопределённом исходе дальнейшие вызовы отключаются; автоматического повтора нет.';
     }
@@ -201,8 +201,19 @@ async function init() {
     methodCount = 0; serverMethodCount = 0; methodInfo.clear();
     for (const method of model.methods || []) {
       const available = method.exported && method.kind === 'function' && (method.context === 'no-context' || (!!contextState && method.context === 'server'));
-      const row = node('div',undefined,'method-row'); row.append(node('code',method.name)); row.append(node('span',available ? 'аргументов: '+method.parameter_count + (contextState && method.context === 'no-context' ? ' · вне контекста' : '') : method.context+' / '+method.kind,available ? 'available' : 'hint')); $('methods').append(row);
-      if (available) { const option = node('option',method.name); option.value=method.name; $('method').append(option); methodInfo.set(method.name, method); methodCount++; if (method.context === 'server') serverMethodCount++; }
+      const scope = contextState ? (method.context === 'server' ? ' · с контекстом' : ' · без контекста') : '';
+      const row = node('div', undefined, 'method-row');
+      row.append(node('code', method.name));
+      row.append(node('span', available ? 'аргументов: '+method.parameter_count+scope : method.context+' / '+method.kind, available ? 'available' : 'hint'));
+      $('methods').append(row);
+      if (!available) continue;
+      // The same name can occur in both call scopes. Keep the descriptor
+      // bound to its own option and send only its original name on the wire.
+      const option = node('option', method.name + scope);
+      option.value = String(methodCount++);
+      methodInfo.set(option.value, method);
+      $('method').append(option);
+      if (method.context === 'server') serverMethodCount++;
     }
     if (!methodCount) $('method').append(node('option', 'Нет доступных функций'));
     updateControls();
@@ -240,16 +251,24 @@ $('call').addEventListener('click',async()=>{
     decodeArgumentDraft(args);
   } catch (error) { setResult('Проверьте аргументы: ' + error.message, 'Не отправлено', 'error'); return; }
   const selected = methodInfo.get($('method').value);
-  if (contextState && selected?.context === 'server') {
-    body = {method:$('method').value,revision:contextState.revision,arguments:args,changes:Array.from(pendingEdits,([name,value])=>({name,value}))}; path='api/context-call';
-  } else {
-    body={method:$('method').value,arguments:args}; path='api/call';
-  }
+  if (!selected) return;
+  body = {method:selected.name, arguments:args};
+  if (contextState && selected.context === 'server') {
+    body.revision = contextState.revision;
+    body.changes = Array.from(pendingEdits, ([name,value]) => ({name,value}));
+    path = 'api/context-call';
+  } else if (selected.context === 'no-context') {
+    path = 'api/call';
+  } else return;
   busy=true; updateControls(); setResult('Ожидаю ответ сервера…', 'Выполняется'); setStatus('Функция выполняется. Дождитесь ответа.');
   try {
     const result=await api(path,body); if (result.state) acceptState(result.state);
     setResult(valueText(result.value), 'Выполнено', 'success');
-    if (!closing) setStatus(contextState ? 'Вызов завершён. Серверные изменения применены.' : 'Вызов завершён.', 'success');
+    if (!closing) {
+      if (result.state) setStatus('Вызов завершён. Серверные изменения применены.', 'success');
+      else if (pendingEdits.size) setStatus('Вызов завершён. Изменения полей остались в форме и не отправлялись.', 'warning');
+      else setStatus('Вызов завершён.', 'success');
+    }
   } catch(error) {
     if (error.data?.state) {
       const state=error.data.state;

@@ -48,11 +48,11 @@ additionally supports the bounded BinaryData no-context path; see
 
 ## Opening confirmation and cleanup
 
-On an opening warning, `epf methods`, `epf modules` and `epf run` return
+On an opening warning, `epf methods`, `epf modules`, `epf run` and `epf ui` return
 `ProcessingSecurityError`. Add `--confirm-open` only to approve that reviewed
 file: it permits one confirmation and repeat upload of the same bytes.
 The platform retained the observed decision after logout; its full lifetime
-and scope are unknown. The wizard and `epf ui` do not provide this approval.
+and scope are unknown. The wizard does not provide this approval.
 See [acceptance evidence](AUTH-ACCEPTANCE.md).
 
 Each CLI form operation closes its form before logging out and releasing the

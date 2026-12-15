@@ -145,7 +145,9 @@ func (s *Server) contextCall(w http.ResponseWriter, r *http.Request) {
 	if callErr != nil {
 		message := "The call outcome or form state is unconfirmed. Do not repeat the call; close this session."
 		status := http.StatusBadGateway
-		if !result.Submitted {
+		if !result.Submitted && !publishedState.Usable {
+			message = "Form state is unavailable. Close this session and start a new one."
+		} else if !result.Submitted {
 			message = "The input was rejected before the call was sent."
 			status = http.StatusBadRequest
 		}

@@ -416,17 +416,11 @@ func (c *Client) CloseForm(ctx context.Context, form Form) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	n, err := c.peekSync()
-	if err != nil {
+	h, submitted, err := c.postApplicationJSON(ctx, "/e1cib/logForm?cmd=processFormsClose", body)
+	if !submitted && c.connection.sync {
 		return err
 	}
-	pdu, err := c.pdu("POST", "/e1cib/logForm?cmd=processFormsClose", body, "application/json; charset=utf-8", "application/json", c.session.raw, n)
-	if err != nil {
-		return err
-	}
-	c.lastSync = n
 	form.state.closeAttempted = true
-	h, err := c.exchangeHTTP(ctx, pdu)
 	if err == nil {
 		if h.Status != 200 && h.Status != 201 && h.Status != 204 {
 			err = &StatusError{Operation: "close form", Status: h.Status}

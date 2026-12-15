@@ -18,7 +18,10 @@ Without `--execute`, the command only previews. Execution logs in, uploads the
 EPF, opens the form and prints a loopback URL. Open it in a browser. Shared
 [EPF options](EXTERNAL-PROCESSING.md) select the upload route, form and String
 opening parameters; shared [authentication options](AUTHENTICATION.md) select
-credentials. The workbench does not support `--confirm-open`.
+credentials. For a reviewed file, `--confirm-open` permits one explicit
+[opening confirmation](EXTERNAL-PROCESSING.md#opening-confirmation-and-cleanup)
+and a second upload of those same bytes. The platform may retain the decision
+after logout. Without this option, an opening warning stops setup.
 
 Use **Завершить сеанс**, Ctrl+C or the lifetime limit to finish; closing a browser
 tab does not log out. Lifetime defaults to 20 minutes, with an 8-hour maximum.
@@ -32,6 +35,8 @@ A failed or unconfirmed call makes overall `success` false even if cleanup succe
   the next context call; the pending-edit indicator counts them.
 - **Server functions** accepts up to 32 ordered String, Number, Boolean or Date
   arguments. Numbers remain decimal text; dates use `YYYY-MM-DDTHH:mm:ss`.
+  Edit mode labels functions by scope even when their names match. A no-context
+  call leaves pending edits in the browser for the next context call.
 - **JSON** accepts explicit argument arrays. Switching back preserves supported
   values. Invalid JSON or unsupported shapes stay in the editor without submission.
 - Confirmed calls, validation errors, recovered application errors and uncertain
@@ -75,4 +80,6 @@ checks establish no additional acceptance for explicit NTLM, ticket files or
 other password modes. Supported controls and limitations are listed above.
 
 The workbench is part of `onec`; it needs a browser, without Node.js or Playwright.
+When Node.js is available, `go test ./internal/epfui` also exercises method
+selection and pending edits against a synthetic form in memory.
 See [compatibility](COMPATIBILITY.md) for server and transport boundaries.

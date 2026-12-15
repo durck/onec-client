@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"encoding/json"
@@ -15,6 +16,25 @@ import (
 	"testing"
 	"time"
 )
+
+func TestUsernamePromptDistinguishesCancellationFromTimeout(t *testing.T) {
+	o := commandOptions{auth: "legacy", timeout: time.Second}
+	for _, cause := range []error{context.Canceled, context.DeadlineExceeded} {
+		cfg := onec.Config{Infobase: "demo", SecurityFactory: func() (onec.SecurityContext, error) {
+			return nil, cause // Stop before any dial.
+		}}
+		var diag bytes.Buffer
+		input := strings.NewReader("manual\n")
+		user, err := o.promptUsername(cfg, bufio.NewReader(input), &diag)
+		if cause == context.Canceled {
+			if !errors.Is(err, context.Canceled) || user != "" || input.Len() == 0 || diag.Len() != 0 {
+				t.Fatalf("interrupted selection prompted for input: err=%v diag=%q", err, diag.String())
+			}
+		} else if err != nil || user != "manual" {
+			t.Fatalf("timeout prevented manual selection: user=%q err=%v", user, err)
+		}
+	}
+}
 
 func TestChecklistAdminCleanupErrorNotDoubleCounted(t *testing.T) {
 	o, d := checklistTestOptions(), checklistTestDeps()

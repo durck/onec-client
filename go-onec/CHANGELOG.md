@@ -4,6 +4,11 @@
 
 ### Fixed
 
+- Keep same-name EPF functions in their own call scopes and preserve drafts
+  across no-context calls. Document explicit opening confirmation in the UI.
+- Preserve request sequences and allow form cleanup after cancellation before
+  transmission. Retire the form context if the transport fails before writing.
+- Stop the username prompt when prelogin selection is interrupted.
 - Preserve submitted scalar form values omitted from a partial exception-recovery
   response; server-returned values still take precedence and invalid recovery
   retires the context.

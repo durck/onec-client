@@ -211,6 +211,45 @@ func writePreview(out io.Writer, preview map[string]any) error {
 	return writeCommandReport(out, preview)
 }
 
+func (o *commandOptions) promptUsername(cfg onec.Config, reader *bufio.Reader, diagnostic io.Writer) (string, error) {
+	var names []string
+	if o.auth == "legacy" {
+		signalCtx, stop := commandSignalContext()
+		listCtx, cancel := context.WithTimeout(signalCtx, o.timeout)
+		client, err := onec.Dial(listCtx, cfg)
+		if err == nil {
+			names, err = client.Users(listCtx)
+			err = errors.Join(err, client.Close())
+		}
+		// stop also cancels signalCtx. Check the signal first, including
+		// interrupts received while the client was releasing its connection.
+		interrupted := signalCtx.Err() != nil
+		cancel()
+		stop()
+		if interrupted || errors.Is(err, context.Canceled) {
+			return "", context.Canceled
+		}
+		if err != nil {
+			names = nil
+			fmt.Fprintln(diagnostic, "User selection list unavailable; enter a username manually.")
+		} else {
+			for i, name := range names {
+				fmt.Fprintf(diagnostic, "%d. %q\n", i+1, name)
+			}
+		}
+	}
+	fmt.Fprint(diagnostic, "1C username or selection number: ")
+	line, err := reader.ReadString('\n')
+	if err != nil {
+		return "", errors.New("could not read username")
+	}
+	username := strings.TrimSpace(line)
+	if n, err := strconv.Atoi(username); err == nil && n >= 1 && n <= len(names) {
+		username = names[n-1]
+	}
+	return username, nil
+}
+
 func (o *commandOptions) credentials(cfg onec.Config, diagnostic io.Writer) (onec.Credentials, error) {
 	credentials := onec.Credentials{Method: onec.AuthMethod(o.auth)}
 	if o.auth == "windows" {
@@ -220,38 +259,14 @@ func (o *commandOptions) credentials(cfg onec.Config, diagnostic io.Writer) (one
 		return onec.Credentials{}, errors.New("password login needs an interactive terminal or --password-stdin")
 	}
 	reader := bufio.NewReader(os.Stdin)
-	username := o.user
-	if username == "" {
-		var names []string
-		if o.auth == "legacy" {
-			signalCtx, stop := commandSignalContext()
-			listCtx, cancel := context.WithTimeout(signalCtx, o.timeout)
-			client, err := onec.Dial(listCtx, cfg)
-			if err == nil {
-				names, err = client.Users(listCtx)
-				err = errors.Join(err, client.Close())
-			}
-			cancel()
-			stop()
-			if err != nil {
-				fmt.Fprintln(diagnostic, "User selection list unavailable; enter a username manually.")
-			} else {
-				for i, name := range names {
-					fmt.Fprintf(diagnostic, "%d. %q\n", i+1, name)
-				}
-			}
-		}
-		fmt.Fprint(diagnostic, "1C username or selection number: ")
-		line, err := reader.ReadString('\n')
+	credentials.Username = o.user
+	if credentials.Username == "" {
+		username, err := o.promptUsername(cfg, reader, diagnostic)
 		if err != nil {
-			return onec.Credentials{}, errors.New("could not read username")
+			return onec.Credentials{}, err
 		}
-		username = strings.TrimSpace(line)
-		if n, err := strconv.Atoi(username); err == nil && n >= 1 && n <= len(names) {
-			username = names[n-1]
-		}
+		credentials.Username = username
 	}
-	credentials.Username = username
 	if o.passwordStdin {
 		line, err := io.ReadAll(io.LimitReader(reader, 4099))
 		if err != nil {

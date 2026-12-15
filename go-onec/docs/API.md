@@ -317,16 +317,18 @@ types and defaults are not reconstructed. Context functions use the separate
 are not this catalogue, and enumeration does not establish authorization.
 
 `CloseForm(ctx, form)` sends `processFormsClose` with the instance `fid`, not
-the form definition `id`. Copies of a handle share release state. Once an
-exchange is attempted, reuse is forbidden even if its acknowledgement fails.
-Repeated closes return the first result without issuing another release.
+the form definition `id`. Copies of a handle share release state. If cancellation
+prevents transmission and the connection is still synchronized, the caller can
+close the form with a fresh context. Once a release starts writing, the handle
+is retired even if the acknowledgement fails. Repeated closes then return the
+first result without issuing another release.
 Successful release means the route acknowledged it; it does not execute
 client-side close handlers or establish component unloading/secure deletion.
 Use a separate cleanup context when the business-operation context expired.
 
 `CallNoContext` supports at most 32 arguments:
 
-- `StringValue(string)`: up to 65536 Unicode code points, valid UTF-8.
+- `StringValue(string)` accepts valid UTF-8 up to 65536 UTF-16 code units.
 - `BinaryValue([]byte)`: up to 65536 bytes, copied at construction and represented
   as Base64 in JSON.
 - Number, Boolean, Date and Null use the bounded scalar codec.
@@ -348,9 +350,10 @@ empty object payload tagged as Array is not proof of a general collection
 return implementation.
 
 The synchronous application counter starts at one for form requests and advances
-once per logical operation. Security continuation legs reuse the same HTTP
-request. Logout advances beyond the last application request, with a minimum
-sequence of two.
+once per logical operation that writes request bytes. Cancellation during local
+encoding preserves both sequence numbers and the initial HTTP framing.
+Security continuation legs reuse the same HTTP request. Logout advances
+beyond the last application request, with a minimum sequence of two.
 
 ## Low-level packages
 
@@ -359,8 +362,8 @@ ListStream subset, bootstrap/selection/query/release encoders and reply parsers,
 and native-file HTTP framing. Binary decoding supports the observed Latin-1
 and UTF-16LE string tags (23/24/25), with surrogate and size validation; the
 generic binary packer still emits Latin-1 strings only. Unobserved tags return
-errors. Embedded HTTP is bounded to 512 KiB, uses exact `Content-Length`, and
-rejects transfer encoding.
+errors. Embedded HTTP is bounded to 512 KiB and rejects transfer encoding.
+It requires an exact `Content-Length` except for an empty HTTP 204 response.
 
 `secpswd.NewClient(version, options)` creates a single-use credential exchange:
 `Start(user, password)` returns C1; `Receive(serverCredential)` produces the next

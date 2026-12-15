@@ -4,13 +4,59 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"onec"
+	"os/exec"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestWorkbenchMethodSelection(t *testing.T) {
+	node, err := exec.LookPath("node")
+	if errors.Is(err, exec.ErrNotFound) {
+		t.Skip("Node.js is optional for the workbench script test")
+	}
+	if err != nil {
+		t.Fatal(err)
+	}
+	if output, err := exec.CommandContext(t.Context(), node, "app_test.cjs").CombinedOutput(); err != nil {
+		t.Fatalf("workbench script: %v\n%s", err, output)
+	}
+}
+
+func TestContextTransportFailureIsNotAnInputError(t *testing.T) {
+	s, err := New(Options{
+		Origin: "http://127.0.0.1:43210", Timeout: time.Second,
+		Model: Model{
+			Methods: []onec.FormMethodInfo{{Name: "Echo", Exported: true, Context: "server", Kind: "function"}},
+			Context: &onec.FormContextState{Revision: 1, Usable: true},
+		},
+		Call: func(context.Context, string, ...onec.Value) (onec.Value, error) {
+			t.Fatal("wrong callback")
+			return onec.Value{}, nil
+		},
+		CallContext: func(context.Context, string, uint64, []onec.FormParameter, ...onec.Value) (onec.FormContextResult, error) {
+			return onec.FormContextResult{State: onec.FormContextState{Revision: 1}}, errors.New("connection failed")
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, s.URL()+"api/context-call", strings.NewReader(`{"method":"Echo","revision":1}`))
+	rec := httptest.NewRecorder()
+	s.contextCall(rec, req)
+	var result struct {
+		State     onec.FormContextState
+		Submitted *bool
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &result); err != nil || rec.Code != http.StatusBadGateway ||
+		result.Submitted == nil || *result.Submitted || result.State.Usable || result.State.Revision != 1 {
+		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
+	}
+}
 
 func TestServerCallValidatesParameterCountWithoutLockingSession(t *testing.T) {
 	called := 0

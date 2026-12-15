@@ -29,8 +29,8 @@ func TestAnalyzeDistinguishesEmbeddedHTTPRequestAndResponse(t *testing.T) {
 		t.Fatal(err)
 	}
 	fakeReq, err := wire.Pack([]any{
-		1, 1, 1, wire.TypedUUID(target), uint32(1008), 0, 1, 0,
-		1, respFile, 2, wire.SecurityBlob(nil), 2, []any{"B", 0}, 0,
+		0, target, uint32(1008), 4, wire.HTTPInterface, 0, 1, 3, 0,
+		respFile, 2, wire.SecurityBlob(nil), 2, []any{"B", 0},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -39,8 +39,10 @@ func TestAnalyzeDistinguishesEmbeddedHTTPRequestAndResponse(t *testing.T) {
 	if err != nil || len(report2.Events) != 1 {
 		t.Fatalf("response-in-request analysis failed: err=%v events=%d", err, len(report2.Events))
 	}
-	if report2.Events[0].RPC != nil && report2.Events[0].RPC.Shape == "http_request" {
-		t.Fatalf("embedded HTTP response was misclassified as http_request")
+	rpc := report2.Events[0].RPC
+	if rpc == nil || rpc.Shape != "invalid_http_request" || len(rpc.Files) != 1 ||
+		rpc.Files[0].HTTP == nil || rpc.Files[0].HTTP.Direction != "response" {
+		t.Fatalf("expected a rejected request containing a decoded response, got %+v", rpc)
 	}
 
 	var txt bytes.Buffer

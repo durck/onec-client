@@ -83,7 +83,10 @@ successful error-state recovery advance it. Validation failures leave it
 unchanged. The browser preserves unsent edits when validation fails at the
 same revision; a stale-revision response replaces them with authoritative state.
 
-`Submitted` means the exchange was attempted. It does not establish execution.
+`Submitted` means the transport wrote at least one request byte. It does not
+establish execution. Check `State.Usable` separately. Cancellation before the
+exchange leaves the form available, while a failed transport can retire it
+even when zero bytes were written.
 `Recovered` means a confirmed application exception was followed by successful
 state synchronization. A transport failure, malformed response or unsupported
 state change retires the context: `Usable=false`. Open a new form to proceed;

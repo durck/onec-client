@@ -33,7 +33,7 @@ type FormContextState struct {
 }
 
 // FormContextResult preserves current state even for local validation errors.
-// Submitted means an exchange was attempted, not that execution is confirmed.
+// Submitted means at least one request byte was written. Execution may still be unknown.
 // Recovered means synchException restored a supported state after a confirmed
 // application exception; the original call still returns an error.
 type FormContextResult struct {
@@ -496,19 +496,9 @@ func (c *Client) contextRequest(ctx context.Context, command string, payload any
 	if err != nil {
 		return nil, false, false, errors.New("cannot encode form context request")
 	}
-	n, err := c.peekSync()
+	h, submitted, err := c.postApplicationJSON(ctx, "/e1cib/logForm?cmd="+command, body)
 	if err != nil {
-		return nil, false, false, err
-	}
-	pdu, err := c.pdu("POST", "/e1cib/logForm?cmd="+command, body, "application/json; charset=utf-8", "application/json", c.session.raw, n)
-	if err != nil {
-		return nil, false, false, err
-	}
-	c.lastSync = n
-	before := c.connection.sent
-	h, err := c.exchangeHTTP(ctx, pdu)
-	if err != nil {
-		return nil, false, c.connection.sent > before, fmt.Errorf("form context exchange failed: %w", err)
+		return nil, false, submitted, fmt.Errorf("form context exchange failed: %w", err)
 	}
 	if h.Status != 200 {
 		return nil, contextApplicationException(h), true, &StatusError{Operation: "form context", Status: h.Status}
