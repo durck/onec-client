@@ -1,7 +1,10 @@
 'use strict';
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const path = require('node:path');
 const vm = require('node:vm');
+
+const appSource = fs.readFileSync(path.join(__dirname, 'web', 'app.js'), 'utf8');
 
 // Exercise the embedded UI's event handlers with a local form model and no network.
 class Element {
@@ -35,7 +38,7 @@ async function checkMethods(contexts) {
     if (path === 'api/context-call') result.state = {...context, revision:2};
     return {ok:true, json:async () => result};
   };
-  await vm.runInNewContext(fs.readFileSync('web/app.js', 'utf8'), {document, fetch});
+  await vm.runInNewContext(appSource, {document, fetch});
   const options = elements.method.children;
   assert.equal(options.length, 2);
   assert.notEqual(options[0].textContent, options[1].textContent);
@@ -56,5 +59,24 @@ async function checkMethods(contexts) {
   ]);
 }
 
-Promise.all([checkMethods(['server','no-context']), checkMethods(['no-context','server'])])
+async function checkNoServerMethodsLocksHints() {
+  const elements = {};
+  const document = {
+    getElementById: id => elements[id] ??= new Element(),
+    createElement: () => new Element(),
+    querySelectorAll: () => [],
+  };
+  const snapshot = {elements: [{kind:'field', visible:true, enabled:true, data_path:'Text'}]};
+  const context = {usable:true, revision:1, editable_fields:['Text'], snapshot};
+  const methods = [{name:'Ping', context:'no-context', kind:'function', exported:true, parameter_count:0}];
+  const fetch = async () => ({ok:true, json:async () => ({snapshot, context, methods})});
+  await vm.runInNewContext(appSource, {document, fetch});
+  const fieldChildren = elements.form.children[0].children;
+  const input = fieldChildren.find(child => child.readOnly !== undefined);
+  assert.equal(input.readOnly, true);
+  assert.equal(input.handlers.input, undefined);
+  assert.equal(fieldChildren.some(child => child.className === 'hint'), false);
+}
+
+Promise.all([checkMethods(['server','no-context']), checkMethods(['no-context','server']), checkNoServerMethodsLocksHints()])
   .catch(error => { console.error(error); process.exitCode = 1; });

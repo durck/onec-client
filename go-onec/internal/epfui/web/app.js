@@ -140,7 +140,7 @@ function renderElement(element, parent) {
   if (!element.visible) return;
   const box = node('div', undefined, 'element '+element.kind);
   const canonical = contextState?.editable_fields?.find(name => name.toUpperCase() === (element.data_path || '').toUpperCase());
-  const editable = !!canonical && !element.read_only && element.enabled && contextState.usable;
+  const editable = !!canonical && !element.read_only && element.enabled && contextState.usable && serverMethodCount > 0;
   if (element.kind === 'field') {
     const label = node('label',element.title || element.name);
     const input = node('input');
@@ -195,7 +195,6 @@ async function init() {
       $('scope-note').textContent = 'Поддерживаются строки, числа, логические значения, даты и аргументы серверных функций. Применяются поддержанные изменения заголовка, видимости и доступности полей. Клиентские обработчики BSL, штатные кнопки, таблицы и точная раскладка здесь не исполняются.';
       $('state-note').textContent = 'После подтверждённого вызова применяются серверные изменения. При неопределённом исходе дальнейшие вызовы отключаются; автоматического повтора нет.';
     }
-    renderSnapshot(model.snapshot);
     $('method').replaceChildren();
     $('method-total').textContent = (model.methods || []).length;
     methodCount = 0; serverMethodCount = 0; methodInfo.clear();
@@ -216,7 +215,7 @@ async function init() {
       if (method.context === 'server') serverMethodCount++;
     }
     if (!methodCount) $('method').append(node('option', 'Нет доступных функций'));
-    updateControls();
+    renderSnapshot(model.snapshot);
     updateMethodNote();
     if (contextState && !contextState.usable) setStatus('Состояние формы не подтверждено. Завершите сеанс.', 'error');
     else setStatus('Сеанс открыт. Форма загружена с сервера.', 'success');
