@@ -66,7 +66,7 @@ func TestWebReportRedactsUserMetadata(t *testing.T) {
 		t.Fatalf("saved report lost safe observation: %+v", saved.Results)
 	}
 	for channel, payload := range map[string][]byte{"file": data, "json": out.Bytes(), "text": text.Bytes(), "diagnostics": diag.Bytes()} {
-		if bytes.Contains(payload, []byte("PrivacyMarker")) {
+		if bytes.Contains(bytes.ToLower(payload), []byte("privacymarker")) {
 			t.Errorf("%s leaked user metadata", channel)
 		}
 	}

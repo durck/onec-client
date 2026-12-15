@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- Ignore redacted user-list metadata when comparing older web reports to
+  avoid false change warnings.
 - Omit user-list body metadata from inventory reports, including error
   responses.
 - Validate wizard input before printing reusable commands to keep rejected

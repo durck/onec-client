@@ -448,6 +448,7 @@ func Compare(current *Report, baseline Report) error {
 }
 
 func semanticSignature(x Result) []byte {
+	x.RedactUserMetadata()
 	// JSON omitempty normalizes empty maps/slices after a saved-report round trip.
 	if len(x.AuthSchemes) == 0 {
 		x.AuthSchemes = nil
