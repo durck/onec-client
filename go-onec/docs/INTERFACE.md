@@ -73,14 +73,17 @@ precision, and untrusted strings are escaped for terminal display.
 | `--upload-mode` | EPF upload route |
 | `--allow-edit` | Supported workbench field edits/context calls |
 | `--session-timeout` | Browser session lifetime |
-| `--report-file` | New report file path (`checklist`, `login-batch`, `auth-check`, `web enum`) |
+| `--report-file` | New report file path (`checklist`, `login-batch`, `web login-batch`, `auth-check`, `web enum`) |
 | `--execute` | Perform the network operation |
 
-Boolean false uses `--execute=false`, not `--execute false`. Network previews do
-not read EPFs, prompt for interactive credentials or connect (`login-batch`
-preview validates supplied `--users-file`/`--passwords-file` counts locally
-without connecting). `--timeout` bounds the operation; `--session-timeout`
-separately bounds the browser session.
+Use `--execute=false` to set the boolean option to false. Network previews do
+not read EPFs, prompt for interactive credentials or connect. Both native and
+web batch previews read supplied username and password files for local
+validation. `web login-batch --users-source users` reports an unknown
+user/attempt count in preview and reads `e1cib/users` only with `--execute`.
+`--timeout` bounds the operation; `--session-timeout` separately bounds the
+browser session. Checklist targets may be native `IPv4`/DNS names with an
+optional `:agent-port` or `http(s)://publication/dir/` URLs, mixed in one input.
 
 ## Tab completion
 

@@ -23,8 +23,13 @@ func webUsage(err error) error { return &webUsageError{err} }
 type webEnumerator func(context.Context, webprobe.Config) (webprobe.Report, error)
 
 func runWeb(args []string, out, diagnostic io.Writer) error {
-	if len(args) > 0 && (args[0] == "login" || args[0] == "basic-check") {
-		return runWebAuth(args[0], args[1:], out, diagnostic)
+	if len(args) > 0 {
+		switch args[0] {
+		case "login", "basic-check":
+			return runWebAuth(args[0], args[1:], out, diagnostic)
+		case "login-batch":
+			return runWebLoginBatch(args[1:], out, diagnostic)
+		}
 	}
 	return runWebWith(args, out, diagnostic, webprobe.Enumerate)
 }
@@ -33,6 +38,7 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		printGroupHelp(out, "web", "Inventory a known publication or verify one explicit login and logout.", []helpCommand{
 			{"enum", "Inspect an anonymous publication"},
 			{"login", "Verify web-client login and log out"},
+			{"login-batch", "Check supplied web credentials with bounded workers"},
 			{"basic-check", "Check an HTTP Basic challenge"},
 		})
 		return nil
@@ -41,7 +47,7 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		return webUsage(errors.New("web completion moved; use onec completion <powershell|bash|zsh|fish>"))
 	}
 	if args[0] != "enum" {
-		return webUsage(errors.New("use onec web enum, login or basic-check"))
+		return webUsage(errors.New("use onec web enum, login, login-batch or basic-check"))
 	}
 	f := flag.NewFlagSet("onec web enum", flag.ContinueOnError)
 	f.SetOutput(out)
@@ -164,6 +170,11 @@ func writeWebReport(out io.Writer, r webprobe.Report) error {
 		}
 		if x.BasicRealm != "" {
 			fmt.Fprintf(&b, "%s: Basic realm=%q\n", x.Request.ID, x.BasicRealm)
+		}
+		if x.Request.ID == "users" {
+			if count, ok := x.Summary["users_count"].(int); ok && count > 0 {
+				fmt.Fprintf(&b, "users: %d account name(s) returned anonymously\n", count)
+			}
 		}
 		if len(x.Summary) > 0 {
 			data, _ := json.Marshal(x.Summary)

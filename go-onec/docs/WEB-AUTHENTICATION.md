@@ -104,6 +104,105 @@ QR/email authentication, saved-login tokens, HTTP NTLM/Kerberos and password
 change workflows are not implemented. A publication requiring those mechanisms
 returns an explicit failure instead of being reported as authenticated.
 
+## Bounded web login batch
+
+`onec web login-batch` checks supplied usernames and passwords against one
+publication directory using the same validation and logout path as
+`onec web login`. Every attempt gets a fresh in-memory client and cookie jar,
+one `Login`, a `Logout` whenever any session is present (including after proof,
+password-policy and second-factor failures), and `Close`. Requests stay on the
+supplied origin with pinned DNS, no redirects, no environment proxy and bounded
+response sizes. There is no connection or session reuse, no automatic retry or
+fallback, and no application-data, EPF or password-change operation.
+
+```powershell
+# Offline preview reads the supplied files, including the password file.
+./bin/onec.exe web login-batch --url https://example.invalid/demo/ru_RU/ --mode paired --users-file users.txt --passwords-file passwords.txt
+
+# Execute the reviewed plan and write a new JSONL report.
+./bin/onec.exe web login-batch --url https://example.invalid/demo/ru_RU/ --mode matrix --users-file users.txt --passwords-file passwords.txt --workers 4 --interval 1s --execute --report-file test-results/web-batch.jsonl
+
+# Execute the reviewed plan with user names from the anonymous users endpoint.
+./bin/onec.exe web login-batch --url https://example.invalid/demo/ru_RU/ --mode paired --users-source users --passwords-file passwords.txt --execute --report-file test-results/web-batch.jsonl
+
+# One shared password for every user.
+./bin/onec.exe web login-batch --url https://example.invalid/demo/ru_RU/ --mode shared --users-file users.txt --password-stdin --execute
+```
+
+Input modes, file limits (16 MiB, 10,000 records, 4,096-byte passwords,
+256-code-point users), duplicate-user rejection, `--max-attempts` (default 1000,
+ceiling 100000), `--workers` (1..16), `--interval` (0..1h) and `--timeout`
+(default 45s per attempt, at most 3m) follow the same rules as
+[`login-batch`](LOGIN-BATCH.md). Dispatch order is identical: user 1 with
+passwords 1..P, then user 2, and so on. With one worker the interval pauses after
+each completed attempt; with several workers it spaces dispatches globally.
+**Password file access during preview.** Preview opens and validates any
+supplied password file, including a one-line file. In that case the plan sets
+both `password_file_read` and `credentials_read` to `true`. Without a password
+file both fields are `false` in preview. Preview never reads stdin, prompts for
+a password, connects to a server or prints password values.
+
+`--users-source file` is the default and requires `--users-file`.
+`--users-source users` instead reads the publication's anonymous
+`e1cib/users` route once with `--execute`, before the password prompt and before
+any login attempt. The expected representation is the same as the native
+prelogin list: `text/plain`, one account name per line, CRLF or LF, names may
+contain spaces. Names are preserved without trimming; blank lines are skipped;
+control characters, names over 256 characters, more than 1000 names, more than
+64 KiB and case-insensitive duplicates are rejected. With the users-endpoint
+source the offline preview cannot know the user count or planned attempts and
+reports `users_known=false`; the applied plan records `users_source=users`, the
+fetched `users` count and `attempts`. A failed or malformed user-list read stops
+the command before any password prompt, attempt or report file is created.
+Reports still contain the checked usernames, so treat batch reports as account
+inventory; inventory mode (`web enum`) retains only the count.
+
+`--auth` defaults to
+`auto`; automatic selection downloads the loader for each attempt and stops
+before credentials if its contract is unknown or ambiguous. Explicit `legacy`,
+`v1` or `v3` skips contract discovery. `--insecure` and `--allow-http` keep the
+same explicit limits and reporting as `web login`.
+
+JSONL reports contain a `plan`, per-attempt records and a `summary`; CSV contains
+a header and the same attempt rows with the JSON summary on stderr. Attempt
+records include username, one-based line numbers, resolved `method`,
+`web_version`, `status`, `http_status`, safe `error_kind`/`error_operation`/
+`error_reason`, `credentials_submitted`, `login_confirmed`,
+`application_ready`, `logout_attempted`, `logout_confirmed`, `client_closed`,
+`cleanup_error` and `duration_ms`. Reports never contain passwords, credential
+proofs, session identifiers, cookies or raw server error bodies. CSV usernames
+starting with a formula marker after spaces are prefixed with an apostrophe.
+
+| Status | Meaning and continuation |
+| --- | --- |
+| `accepted` | Credentials confirmed and application startup permitted; cleanup also succeeded |
+| `password_change_required` | Credentials confirmed, but application startup requires a password change; continue, no change is performed |
+| `not_accepted` | Final login stage returned HTTP 401/402 after credentials were submitted; continue with the next combination |
+| `authentication_not_required` | Publication accepted the attempt anonymously; supplied password was not verified; stop |
+| `second_factor_required`, `external_second_factor_required` | Server requires another factor; no factor is submitted; stop |
+| `policy_or_limit` | HTTP 403/423/429; stop the entire batch |
+| `connection_failed` | DNS, TLS or bootstrap client creation failed; stop without a credential verdict |
+| `timeout`, `cancelled`, `network_error` | Operational failure; stop |
+| `unexpected_http_status`, `protocol_or_io_error`, `unconfirmed_login` | Outcome could not be established; stop |
+| `cleanup_failed` | Logout or local close was incomplete; stop even if login was confirmed |
+
+`not_accepted` requires both submitted credentials and a final HTTP 401/402 from
+the login stage; an earlier 401 or an unknown loader contract is not a password
+refusal. Credential-proof, ambiguous-document and session errors stop the batch
+instead of being reported as wrong passwords. Anonymous acceptance and second
+factors are never reported as authenticated. On any non-continuing status the
+coordinator stops dispatch, cancels active attempts and waits for their
+independent 15-second logout/cleanup. Ctrl+C follows the same cleanup path and
+does not resume automatically.
+
+Exit 0 means all planned attempts were recorded and the run completed, even when
+some credentials were not accepted. Operational, input, report or cleanup failure
+returns nonzero; inspect `started`, `recorded`, `accepted`, `not_accepted`,
+`errors`, `cleanup_errors`, `completed` and `stopped_reason` in the summary.
+Live acceptance is bounded to the same server builds as `web login`: legacy
+login/logout is confirmed on **8.3.18.1208**, while V1/V3 exchange coverage
+remains synthetic or partial as described under compatibility below.
+
 ## HTTP Basic is a separate check
 
 The default resource is `odata/standard.odata/$metadata`; `--resource` also

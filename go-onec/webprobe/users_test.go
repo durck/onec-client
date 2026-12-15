@@ -3,8 +3,58 @@ package webprobe
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 )
+
+func TestParseUsersPreservesNamesWithSpaces(t *testing.T) {
+	body := []byte("\xef\xbb\xbfAlice Smith\r\nBob  Jones\n\n  Carol  \r\n")
+	names, err := ParseUsers(body)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{"Alice Smith", "Bob  Jones", "  Carol  "}
+	if fmt.Sprint(names) != fmt.Sprint(want) {
+		t.Fatalf("names=%q, want %q", names, want)
+	}
+}
+
+func TestParseUsersRejectsInvalidRecords(t *testing.T) {
+	for _, body := range [][]byte{
+		[]byte("ok\nbad\x00name\n"),
+		[]byte("ok\nbad\tname\n"),
+		[]byte{0xff, 0xfe, 0x00},
+		bytes.Repeat([]byte("a"), MaxUserListBytes+1),
+		bytes.Repeat([]byte("x\n"), MaxUserListNames+1),
+	} {
+		if _, err := ParseUsers(body); err == nil {
+			t.Fatalf("invalid user list was accepted: %q", body[:min(len(body), 40)])
+		}
+	}
+}
+
+func TestAnalyzeUsersReportsCountWithoutNames(t *testing.T) {
+	body := []byte("Alice Smith\r\nBob  Jones\r\n")
+	report := Report{Findings: []Finding{}}
+	x := Result{Request: Request{ID: "users"}, Status: 200, Kind: "text", ContentType: "text/plain; charset=utf-8", Summary: map[string]any{}}
+	analyze(&report, &x, body)
+	if x.Summary["users_count"] != 2 {
+		t.Fatalf("users_count=%v, want 2: %v", x.Summary["users_count"], x.Summary)
+	}
+	if strings.Contains(fmt.Sprint(x.Summary), "Alice") || strings.Contains(fmt.Sprint(x.Summary), "Jones") {
+		t.Fatalf("analysis retained account names: %v", x.Summary)
+	}
+	found := false
+	for _, finding := range report.Findings {
+		if finding.Code == "nonempty_users_payload" && strings.Contains(finding.Message, "2 account name") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("user-count finding missing: %+v", report.Findings)
+	}
+}
 
 func TestUsersReportRedactsBodyMetadata(t *testing.T) {
 	for _, tc := range []struct {
@@ -105,5 +155,14 @@ func TestRedactUserMetadataScope(t *testing.T) {
 	users.RedactUserMetadata()
 	if len(users.Summary) != 0 || other.Summary["xml_root"] != "PrivacyMarker" {
 		t.Fatal("redaction must drop unknown metadata without mutating shared input")
+	}
+}
+
+func TestAnalyzeUsersNonTextPayloadKeepsNoCount(t *testing.T) {
+	report := Report{Findings: []Finding{}}
+	x := Result{Request: Request{ID: "users"}, Status: 200, Kind: "json", ContentType: "application/json", Summary: map[string]any{}}
+	analyze(&report, &x, []byte(`{"users":["a","b"]}`))
+	if _, ok := x.Summary["users_count"]; ok {
+		t.Fatalf("count retained for a non-text representation: %v", x.Summary)
 	}
 }

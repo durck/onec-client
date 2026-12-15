@@ -41,10 +41,11 @@ var flagPlaceholders = map[string]string{
 	"ntlm-user":            "NAME",
 	"ticket-file":          "PATH",
 	"kerberos-spn":         "SPN",
-	"target":               "HOST",
+	"target":               "TARGET",
 	"host":                 "HOST",
 	"targets-file":         "PATH",
 	"users-file":           "PATH",
+	"users-source":         "MODE",
 	"passwords-file":       "PATH",
 	"control-epf":          "PATH",
 	"input":                "PATH",
@@ -81,7 +82,7 @@ func printFlagGroups(f *flag.FlagSet, out io.Writer) {
 		{"Authentication", "auth transport user password-stdin agent-auth agent-user agent-password-env cluster-auth cluster-user cluster-password-env"},
 		{"Windows credentials", "ticket-file kerberos-spn kdc ntlm ntlm-domain ntlm-user ntlm-secret-stdin"},
 		{"Target and changes", "cluster session setting value message"},
-		{"Input", "input elements assets mode users-file passwords-file methods control-epf"},
+		{"Input", "input elements assets mode users-file users-source passwords-file methods control-epf"},
 		{"Session", "session-timeout language timeout total-timeout"},
 		{"Execution", "execute roles local-process concurrency workers interval max-attempts connection-mode extended confirm-control-epf"},
 		{"Output", "json format report-file baseline fail-on-findings"},
@@ -207,6 +208,8 @@ func commandExample(name string) string {
 		return name + " --url https://example.invalid/demo/ru_RU/"
 	case "onec web login":
 		return name + " --url https://example.invalid/demo/ru_RU/ --user tester"
+	case "onec web login-batch":
+		return name + " --url https://example.invalid/demo/ru_RU/ --mode paired --users-file users.txt --passwords-file passwords.txt"
 	case "onec web basic-check":
 		return name + " --url https://example.invalid/demo/ --user tester"
 	case "onec epf lifecycle":

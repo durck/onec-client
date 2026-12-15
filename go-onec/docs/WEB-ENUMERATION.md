@@ -55,7 +55,7 @@ adds seven. These are a supported observed subset, not all 1C HTTP routes.
 | --- | --- | --- |
 | Entry | `GET <client>/` | Bootstrap version, BASE, LANG, E1CIB, VENDORPREFIX |
 | PWA | `GET <client>/manifest.json` | Name, display, colors, start path, icon count |
-| Users | `GET <client>/e1cib/users` | Empty/BOM-only versus nonempty candidate payload; names omitted |
+| Users | `GET <client>/e1cib/users` | Empty/BOM-only versus `text/plain` user list; parsed count retained, names omitted |
 | Authentication settings | Empty `POST <client>/e1cib/additionalAuthSettings?version=1` | Selected booleans/numbers and authentication type names |
 | Metadata gates | GET `e1cib/about`, `types`, `sysenums`, `modules/defs`, `syspics` | Response representation and anonymous payload/exception indicators |
 | Locale | GET `e1cib/misc?cmd=localeInfo&locale=XX_YY` | JSON locale wrapper presence |
@@ -65,8 +65,15 @@ adds seven. These are a supported observed subset, not all 1C HTTP routes.
 | Missing-path control | GET an unlikely fixed path under the client directory | Detect byte-identical catch-all responses; not proof the path cannot exist |
 | Optional assets | GET `mainform.html`, `authform.html`, `resourceStrings`, bootstrap, service-worker, loader and mainform JavaScript | Status, representation, size and SHA-256; no dynamic dependency crawl |
 
-The user-list summary excludes XML names and namespaces, HTML diagnostic fields
-and exception details, even on error responses.
+The `e1cib/users` response is parsed only when it carries a `text/plain`
+representation: one account name per line (CRLF or LF), spaces preserved,
+bounded to 64 KiB, 1000 names and 256 characters per name. A nonempty parsed
+list contributes `users_count` to the result summary and the readable/JSON
+report, and `--report-file` saves it with the rest of the report. Account names
+are omitted from the inventory report, including the saved file. The user-list
+summary excludes XML names and namespaces, HTML diagnostic fields and exception
+details, even on error responses. A different representation or an unparsable
+payload keeps the generic `nonempty_users_payload` warning without a count.
 
 If the entry exposes a recognized four-part `VERSION`, `sysver` is added to
 applicable following requests. That is a **web asset build**, not independent
@@ -103,7 +110,7 @@ not be deployed. A protected route may challenge before route lookup.
 | --- | --- |
 | `detailed_iis_error` | HTML exposes at least two selected IIS diagnostic fields, possibly a physical path |
 | `exception_stack_disclosed` | JSON exception exposes native module names; offsets and full stack are omitted |
-| `nonempty_users_payload` | Candidate user-list disclosure; format is not fully validated and account names are not retained |
+| `nonempty_users_payload` | Candidate user-list disclosure; text/plain account names are counted, not retained |
 | `anonymous_service_description` | Recognized XML OData/WSDL description is anonymously readable; operation/data access is unproven |
 | `anonymous_metadata_payload` | HTTP 200 non-HTML response from a metadata route; semantics/completeness need review |
 | `unexpected_representation` | E.g. HTML login/catch-all page instead of a manifest or metadata response |
@@ -125,6 +132,7 @@ JSON includes each requested URL, method, status, selected headers, challenge
 schemes/Basic realm, representation, byte count, hash, timing, selected summary,
 TLS certificate details and findings. It contains no raw response bodies,
 cookies, NTLM/Negotiate challenge tokens, user names or arbitrary JSON fields.
+The users endpoint may add `users_count`; names are not included.
 Redirect query/fragment/userinfo are removed. The selected strings are not a
 general secret scrubber: inspect a report before sharing it. A hash identifies
 the collected prefix when truncated, and the complete body otherwise.
@@ -161,10 +169,12 @@ Sources: [1C publication and Internet-service authentication](https://1c-dn.com/
 
 ## Library and compatibility
 
-Library entry points are `webprobe.NewPlan`, `Enumerate`, `CompatibleBaseline`
-and `Compare`. `Enumerate` returns a partial report and error on incomplete
-transport, budget or cancellation failures. Check both the error and
-`Report.Complete`; HTTP status codes are observations, not authentication results.
+Library entry points are `webprobe.NewPlan`, `Enumerate`, `ParseUsers`,
+`CompatibleBaseline` and `Compare`. `Enumerate` returns a partial report and
+error on incomplete transport, budget or cancellation failures. Check both the
+error and `Report.Complete`; HTTP status codes are observations, not
+authentication results. `webauth.Users` returns the parsed prelogin names to an
+explicit caller without logging them.
 
 The profile is anonymous. Deployment-specific responses and information
 disclosures must be interpreted for the selected endpoint; one publication's

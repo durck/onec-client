@@ -71,3 +71,53 @@ func TestWebReportRedactsUserMetadata(t *testing.T) {
 		}
 	}
 }
+
+func TestWebEnumTextAndReportFileShowUsersCount(t *testing.T) {
+	plan, err := webprobe.NewPlan(webprobe.Config{URL: "https://example.invalid/demo/ru_RU/", Timeout: 3 * time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var users webprobe.Request
+	for _, request := range plan.Requests {
+		if request.ID == "users" {
+			users = request
+		}
+	}
+	report := webprobe.Report{
+		Plan:     plan,
+		Complete: true,
+		Results: []webprobe.Result{{
+			Request: users, Status: 200, Kind: "text", ContentType: "text/plain",
+			Summary: map[string]any{"users_count": 3},
+		}},
+		Findings: []webprobe.Finding{},
+	}
+	var text bytes.Buffer
+	if err := writeWebReport(&text, report); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(text.String(), "users: 3 account name(s) returned anonymously") {
+		t.Fatalf("text report lacks users count:\n%s", text.String())
+	}
+	dir := t.TempDir()
+	path := filepath.Join(dir, "enum.json")
+	enumerate := func(context.Context, webprobe.Config) (webprobe.Report, error) {
+		return report, nil
+	}
+	var out, diag bytes.Buffer
+	args := []string{"enum", "--url", "https://example.invalid/demo/ru_RU/", "--execute", "--json", "--report-file", path}
+	if err := runWebWith(args, &out, &diag, enumerate); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var saved webprobe.Report
+	if err := json.Unmarshal(data, &saved); err != nil {
+		t.Fatal(err)
+	}
+	if len(saved.Results) != 1 || saved.Results[0].Summary["users_count"] != float64(3) {
+		t.Fatalf("saved report lost users count: %+v", saved.Results)
+	}
+}

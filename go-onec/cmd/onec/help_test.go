@@ -46,6 +46,7 @@ func TestDeadFlagsAbsentFromScopedCommands(t *testing.T) {
 		{[]string{"settings"}, []string{"--auth", "--user", "--password-stdin"}, []string{"--manager", "--worker", "--database", "--transport"}},
 		{[]string{"auth-check"}, []string{"--manager", "--auth", "--ticket-file", "--ntlm"}, []string{"--worker", "--methods", "--report-file"}},
 		{[]string{"login-batch"}, []string{"--user", "--ticket-file", "--ntlm"}, []string{"--auth", "--mode", "--users-file", "--password-stdin"}},
+		{[]string{"web", "login-batch"}, []string{"--user", "--ticket-file"}, []string{"--url", "--mode", "--users-file", "--users-source", "--passwords-file", "--password-stdin", "--auth", "--workers"}},
 		{[]string{"web", "enum"}, []string{"--out"}, []string{"--url", "--assets", "--insecure", "--report-file"}},
 		{[]string{"web", "login"}, nil, []string{"--url", "--insecure", "--allow-http", "--user"}},
 		{[]string{"ports", "scan"}, nil, []string{"--host", "--ports", "--roles", "--local-process"}},
@@ -93,7 +94,7 @@ func TestHelpTopicAndGroupedFlags(t *testing.T) {
 }
 
 func TestAllHelpRemainsOffline(t *testing.T) {
-	for _, command := range []string{"login", "users", "settings", "login-batch", "auth-check", "epf ui", "epf run", "epf methods", "epf modules", "epf lifecycle", "admin clusters", "admin set", "infobases", "web enum", "web login", "web basic-check", "ports scan", "ports check", "inspect"} {
+	for _, command := range []string{"login", "users", "settings", "login-batch", "auth-check", "epf ui", "epf run", "epf methods", "epf modules", "epf lifecycle", "admin clusters", "admin set", "infobases", "web enum", "web login", "web login-batch", "web basic-check", "ports scan", "ports check", "inspect"} {
 		t.Run(command, func(t *testing.T) {
 			var out, diagnostic bytes.Buffer
 			if err := run(append(strings.Fields(command), "--help"), &out, &diagnostic); err != nil {

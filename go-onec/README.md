@@ -9,7 +9,7 @@ methods perform their operations immediately.
 
 | Task | Command | Guide |
 | --- | --- | --- |
-| Audit empty credentials across hosts, clusters and databases | `checklist` | [Audit checklist](docs/CHECKLIST.md) |
+| Audit empty credentials on native hosts and web publications | `checklist` | [Audit checklist](docs/CHECKLIST.md) |
 | Guided setup | `wizard` | [Console workflow](docs/INTERFACE.md) |
 | Verify login and log out | `login` | [Authentication](docs/AUTHENTICATION.md) |
 | List databases on a worker | `infobases` | [Infobase enumeration](docs/INFOBASES.md) |
@@ -21,6 +21,7 @@ methods perform their operations immediately.
 | Inspect saved form events | `epf lifecycle` | [API](docs/API.md#external-processing) |
 | Inventory a publication | `web enum` | [Web inventory](docs/WEB-ENUMERATION.md) |
 | Check web login or HTTP Basic | `web login`, `web basic-check` | [Web authentication](docs/WEB-AUTHENTICATION.md) |
+| Check supplied web credentials with bounded workers | `web login-batch` | [Web authentication](docs/WEB-AUTHENTICATION.md#bounded-web-login-batch) |
 | Validate a known test account | `auth-check` | [Acceptance](docs/AUTH-ACCEPTANCE.md) |
 | Check supplied credentials with bounded workers | `login-batch` | [Batch checks](docs/LOGIN-BATCH.md) |
 | Inspect a saved TCP stream offline | `inspect` | [Traffic inspector](docs/TRAFFIC-INSPECTOR.md) |

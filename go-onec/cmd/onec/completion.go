@@ -14,7 +14,7 @@ var commandTree = map[string][]string{
 	"epf":        {"methods", "modules", "run", "ui", "lifecycle"},
 	"ports":      {"scan", "check"},
 	"admin":      {"clusters", "agent-admins", "cluster-admins", "servers", "processes", "bases", "sessions", "terminate-session", "set"},
-	"web":        {"enum", "login", "basic-check"},
+	"web":        {"enum", "login", "login-batch", "basic-check"},
 	"completion": {"powershell", "bash", "zsh", "fish"},
 }
 
@@ -40,7 +40,7 @@ func completionCandidates(words []string, current string) []string {
 		"transport": {"windows", "anonymous"}, "upload-mode": {"open-document", "extmd"},
 		"ntlm": {"password", "hash"}, "agent-auth": {"none", "default", "password"}, "cluster-auth": {"none", "default", "password"},
 		"transport-policy": {"plain", "native27-n", "native27-c"},
-		"mode":             {"shared", "paired", "matrix"}, "format": {"jsonl", "csv"}, "connection-mode": {"fresh", "reuse-refused"},
+		"mode":             {"shared", "paired", "matrix"}, "format": {"jsonl", "csv"}, "connection-mode": {"fresh", "reuse-refused"}, "users-source": {"file", "users"},
 		"setting": {"security-level", "recycle-lifetime", "recycle-expiration", "fault-tolerance", "load-balancing-mode", "kill-problem-processes", "kill-by-memory-with-dump"},
 		"methods": {"legacy", "v1", "v2", "v3"}, "verbose": {"true", "false"},
 	}

@@ -63,6 +63,11 @@ func (b batchInputs) validate(limit int) (int, error) {
 }
 
 func (b batchInputs) at(index int, method onec.AuthMethod) (onec.Credentials, int, int) {
+	u, p, userLine, passwordLine := b.pair(index)
+	return onec.Credentials{Method: method, Username: u, Password: p}, userLine, passwordLine
+}
+
+func (b batchInputs) pair(index int) (string, string, int, int) {
 	u, p := index, 0
 	if b.mode == "paired" {
 		p = index
@@ -70,7 +75,7 @@ func (b batchInputs) at(index int, method onec.AuthMethod) (onec.Credentials, in
 	if b.mode == "matrix" {
 		u, p = index/len(b.passwords), index%len(b.passwords)
 	}
-	return onec.Credentials{Method: method, Username: b.users[u], Password: b.passwords[p]}, u + 1, p + 1
+	return b.users[u], b.passwords[p], u + 1, p + 1
 }
 
 func readBatchLines(r io.Reader, kind string) ([]string, error) {
@@ -94,17 +99,31 @@ func readBatchLines(r io.Reader, kind string) ([]string, error) {
 	if len(lines[len(lines)-1]) == 0 {
 		lines = lines[:len(lines)-1]
 	}
-	result := make([]string, 0, len(lines))
-	seen := map[string]bool{}
+	values := make([]string, 0, len(lines))
 	for i, line := range lines {
 		// Remove CR only when it belongs to a CRLF terminator.
 		if i < len(lines)-1 || raw[len(raw)-1] == '\n' {
 			line = bytes.TrimSuffix(line, []byte("\r"))
 		}
-		valid := len(line) <= 4096 && !bytes.ContainsAny(line, "\x00\x08\r\n")
+		values = append(values, string(line))
+	}
+	return validateBatchValues(values, kind)
+}
+
+// validateBatchValues applies the record rules shared by file input and the
+// publication's anonymous user list. User names are preserved without trimming
+// and may contain spaces; control characters, embedded line breaks, oversize
+// names and case-insensitive duplicates are rejected. Empty password records
+// remain valid.
+func validateBatchValues(values []string, kind string) ([]string, error) {
+	result := make([]string, 0, len(values))
+	seen := map[string]bool{}
+	for i, value := range values {
+		raw := []byte(value)
+		valid := len(raw) <= 4096 && !bytes.ContainsAny(raw, "\x00\x08\r\n")
 		if kind == "users" {
-			valid = valid && len(line) > 0 && utf8.RuneCount(line) <= 256
-			for _, ch := range string(line) {
+			valid = valid && len(raw) > 0 && utf8.RuneCount(raw) <= 256
+			for _, ch := range value {
 				if unicode.IsControl(ch) {
 					valid = false
 				}
@@ -113,7 +132,6 @@ func readBatchLines(r io.Reader, kind string) ([]string, error) {
 		if !valid {
 			return nil, fmt.Errorf("invalid %s record at line %d", kind, i+1)
 		}
-		value := string(line)
 		if kind == "users" {
 			key := strings.ToUpper(value)
 			if seen[key] {

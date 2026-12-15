@@ -182,10 +182,14 @@ type response struct {
 }
 
 func (c *Client) request(ctx context.Context, op, method, path string, q url.Values, body []byte, session bool, basic string) (response, error) {
-	return c.requestWithBase(ctx, c.base, op, method, path, q.Encode(), body, session, basic, true)
+	accept := ""
+	if method != http.MethodGet || strings.HasPrefix(path, "e1cib/") {
+		accept = "application/json"
+	}
+	return c.requestWithBase(ctx, c.base, op, method, path, q.Encode(), body, session, basic, accept)
 }
 
-func (c *Client) requestWithBase(ctx context.Context, base *url.URL, op, method, path, rawQuery string, body []byte, session bool, basic string, jsonAccept bool) (response, error) {
+func (c *Client) requestWithBase(ctx context.Context, base *url.URL, op, method, path, rawQuery string, body []byte, session bool, basic, accept string) (response, error) {
 	u := *base
 	u.Path += path
 	u.RawPath = ""
@@ -199,8 +203,8 @@ func (c *Client) requestWithBase(ctx context.Context, base *url.URL, op, method,
 		return response{}, &Error{Operation: op, Kind: "invalid_request"}
 	}
 	req.Header.Set("User-Agent", "onec-web-client/1")
-	if jsonAccept && (method != http.MethodGet || strings.HasPrefix(path, "e1cib/")) {
-		req.Header.Set("Accept", "application/json")
+	if accept != "" {
+		req.Header.Set("Accept", accept)
 	}
 	if len(body) > 0 {
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")

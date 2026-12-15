@@ -1,7 +1,8 @@
 # Bounded infobase login checks
 
 `onec login-batch` checks supplied infobase credentials against one configured
-target. By default each combination gets a fresh client, one `Login` call and
+native target. For web publications, use [`onec web login-batch`](WEB-AUTHENTICATION.md#bounded-web-login-batch),
+which uses the same input modes and bounds with web-client sessions. By default each combination gets a fresh client, one `Login` call and
 independent cleanup. Optional workers and conditional connection reuse are
 described below. It performs no EPF or application-data operations and never changes
 accounts or passwords. Login itself can run platform/application session setup.

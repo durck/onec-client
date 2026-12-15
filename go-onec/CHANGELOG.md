@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- Bounded `onec web login-batch` for checking supplied credentials against one
+  web publication: explicit `shared`/`paired`/`matrix` input modes, local or
+  anonymous-users-endpoint user lists, workers, dispatch interval, per-attempt
+  timeout, JSONL/CSV reports, independent logout and cleanup for every used
+  session, and explicit stop statuses for policy, second-factor, protocol and
+  transport failures.
+- `onec web enum` now parses the anonymous `text/plain` users list, reports the
+  account count in text, JSON and `--report-file` output, and still retains no
+  account names.
+- `onec checklist` now accepts native targets with an explicit agent port
+  (`host:port`) and `http(s)://publication/dir/` web publication targets in the
+  same target list and report. Web targets run anonymous inventory, the
+  published user list and empty-password web-client login checks with explicit
+  logout cleanup; `--insecure` and `--allow-http` gate web TLS/HTTP choices.
+
 ### Changed
 
 - Simplified CLI flags to single canonical names (`--execute`, `--manager`,
@@ -22,7 +39,7 @@
 - Ignore redacted user-list metadata when comparing older web reports to
   avoid false change warnings.
 - Omit user-list body metadata from inventory reports, including error
-  responses.
+  responses. Disclose password file access in web preview output and help.
 - Validate wizard input before printing reusable commands to keep rejected
   publication URLs out of diagnostics. Clarify how to cancel from text fields.
 - Ignore repeated EPF call shortcuts while held, enable reset on the first edit,

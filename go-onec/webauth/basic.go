@@ -103,7 +103,7 @@ func CheckBasic(ctx context.Context, cfg Config, credentials Credentials, resour
 	if base == nil {
 		base = c.base
 	}
-	r, err := c.requestWithBase(ctx, base, "basic challenge", "GET", u.Path, u.RawQuery, nil, false, "", false)
+	r, err := c.requestWithBase(ctx, base, "basic challenge", "GET", u.Path, u.RawQuery, nil, false, "", "")
 	if err != nil {
 		return result, err
 	}
@@ -133,7 +133,7 @@ func CheckBasic(ctx context.Context, cfg Config, credentials Credentials, resour
 	header := "Basic " + base64.StdEncoding.EncodeToString(rawCred)
 	clear(rawCred)
 	result.CredentialsSubmitted = true
-	r, err = c.requestWithBase(ctx, base, "basic authentication", "GET", u.Path, u.RawQuery, nil, false, header, false)
+	r, err = c.requestWithBase(ctx, base, "basic authentication", "GET", u.Path, u.RawQuery, nil, false, header, "")
 	header = ""
 	if err != nil {
 		return result, err

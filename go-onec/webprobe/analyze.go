@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/xml"
 	"errors"
+	"fmt"
 	"io"
 	"net/url"
 	"reflect"
@@ -137,14 +138,14 @@ var bootstrapPattern = regexp.MustCompile(`\bvar\s+(BASE|LANG|E1CIB|VENDORPREFIX
 var dllPattern = regexp.MustCompile(`(?i)\b[a-z0-9_]+\.dll\b`)
 
 // RedactUserMetadata drops generic body metadata from user-list results.
-// Only locally generated observations and redaction flags belong
+// Only locally generated observations, counts and redaction flags belong
 // in this summary. Other endpoints keep their ordinary diagnostics.
 func (x *Result) RedactUserMetadata() {
 	if x.Request.ID != "users" || len(x.Summary) == 0 {
 		return
 	}
 	safe := make(map[string]any)
-	for _, key := range []string{"users_observation", "authentication_fields_omitted"} {
+	for _, key := range []string{"users_count", "users_observation", "authentication_fields_omitted"} {
 		if value, ok := x.Summary[key]; ok {
 			safe[key] = value
 		}
@@ -255,8 +256,24 @@ func analyze(report *Report, x *Result, body []byte) {
 			unexpected(report, x, "a user-list payload, not HTML")
 			break
 		}
-		x.Summary["users_observation"] = "nonempty payload; account names are not retained and format is not fully validated"
-		report.finding("warn", "nonempty_users_payload", id, "Anonymous users endpoint returned a payload; review user-list publication settings")
+		if contentType := strings.ToLower(strings.TrimSpace(strings.SplitN(x.ContentType, ";", 2)[0])); contentType != "text/plain" {
+			x.Summary["users_observation"] = "nonempty payload without a text/plain user-list representation; names and count are not retained"
+			report.finding("warn", "nonempty_users_payload", id, "Anonymous users endpoint returned a nonempty payload; review user-list publication settings")
+			break
+		}
+		names, err := ParseUsers(body)
+		if err != nil {
+			x.Summary["users_observation"] = "nonempty text payload; user names and count could not be parsed"
+			report.finding("warn", "nonempty_users_payload", id, "Anonymous users endpoint returned a nonempty text payload; review user-list publication settings")
+			break
+		}
+		x.Summary["users_count"] = len(names)
+		if len(names) == 0 {
+			x.Summary["users_observation"] = "empty text user list"
+			break
+		}
+		x.Summary["users_observation"] = fmt.Sprintf("%d account name(s) returned anonymously; names are not retained", len(names))
+		report.finding("warn", "nonempty_users_payload", id, fmt.Sprintf("Anonymous users endpoint returned %d account name(s); review user-list publication settings", len(names)))
 	case "auth-settings":
 		if obj == nil {
 			unexpected(report, x, "JSON authentication settings")
