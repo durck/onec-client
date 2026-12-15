@@ -18,10 +18,10 @@ import (
 
 func runWebAuth(mode string, args []string, out, diagnostic io.Writer) error {
 	f := flag.NewFlagSet("onec web "+mode, flag.ContinueOnError)
-	f.SetOutput(diagnostic)
+	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintf(diagnostic, "Usage: onec web %s --url https://example.invalid/demo/ --user <known-user> [--execute]\nPassword is read from a hidden prompt or --password-stdin; never a command-line flag.\nlogin verifies one web-client attempt and logs out; basic-check verifies one HTTP Basic challenge.\n", mode)
-		printFlagGroups(f, diagnostic)
+		fmt.Fprintf(out, "Usage: onec web %s --url https://example.invalid/demo/ --user <known-user> [--execute]\nPassword is read from a hidden prompt or --password-stdin; never a command-line flag.\nlogin verifies one web-client attempt and logs out; basic-check verifies one HTTP Basic challenge.\n", mode)
+		printFlagGroups(f, out)
 	}
 	var cfg webauth.Config
 	var user, method, resource string

@@ -5,9 +5,11 @@ package security
 import (
 	"errors"
 	"fmt"
-	"golang.org/x/sys/windows"
 	"runtime"
+	"sync"
 	"unsafe"
+
+	"golang.org/x/sys/windows"
 )
 
 var dll = windows.NewLazySystemDLL("secur32.dll")
@@ -29,12 +31,14 @@ type descriptor struct {
 	Version, Count uint32
 	Buffers        *secBuffer
 }
+
 // Negotiate flags: ISC_REQ_MUTUAL_AUTH (0x02) | ISC_REQ_CONFIDENTIALITY (0x10) |
 // ISC_REQ_ALLOCATE_MEMORY (0x100). ISC_REQ_DELEGATE (0x01) is intentionally
 // excluded so an unauthenticated peer cannot obtain a forwarded Kerberos TGT.
 const sspiContextFlags = 0x112
 
 type context struct {
+	mu                                 sync.Mutex
 	credentials, context               handle
 	hasCredentials, hasContext, closed bool
 	started, established               bool
@@ -44,6 +48,8 @@ type context struct {
 // Mechanism queries the negotiated package after completion; an offered
 // Negotiate package or an output token alone is not proof of Kerberos.
 func (c *context) Mechanism() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed || !c.established {
 		return "", errors.New("SSPI context is not established")
 	}
@@ -92,6 +98,8 @@ func New() (Context, error) {
 	return c, nil
 }
 func (c *context) Name() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed {
 		return "", errors.New("SSPI is closed")
 	}
@@ -108,6 +116,8 @@ func (c *context) Name() (string, error) {
 	return windows.UTF16PtrToString(p), nil
 }
 func (c *context) Step(target string, input []byte) (out []byte, complete bool, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed {
 		return nil, false, errors.New("SSPI is closed")
 	}
@@ -116,7 +126,7 @@ func (c *context) Step(target string, input []byte) (out []byte, complete bool, 
 			clear(out)
 			out = nil
 			complete = false
-			err = errors.Join(err, c.Close())
+			err = errors.Join(err, c.closeLocked())
 		}
 	}()
 	if c.established {
@@ -128,6 +138,9 @@ func (c *context) Step(target string, input []byte) (out []byte, complete bool, 
 	if !c.started && len(input) != 0 {
 		return nil, false, errors.New("SSPI initial input must be empty")
 	}
+	if c.started && len(input) == 0 {
+		return nil, false, errors.New("SSPI continuation input cannot be empty")
+	}
 	if len(input) > 65535 {
 		return nil, false, errors.New("SSPI token limit")
 	}
@@ -135,24 +148,38 @@ func (c *context) Step(target string, input []byte) (out []byte, complete bool, 
 	if e != nil {
 		return nil, false, errors.New("invalid SSPI target")
 	}
-	var old uintptr
+	var old *handle
 	if c.hasContext {
-		old = uintptr(unsafe.Pointer(&c.context))
+		old = &c.context
 	}
-	var inptr uintptr
+	var inDesc *descriptor
 	ib := secBuffer{Size: uint32(len(input)), Type: 2}
 	id := descriptor{Count: 1, Buffers: &ib}
 	if len(input) > 0 {
 		ib.Data = unsafe.Pointer(&input[0])
-		inptr = uintptr(unsafe.Pointer(&id))
+		inDesc = &id
 	}
 	ob := secBuffer{Type: 2}
 	od := descriptor{Count: 1, Buffers: &ob}
 	var attrs uint32
 	var expiry int64
-	s, _, _ := initialize.Call(uintptr(unsafe.Pointer(&c.credentials)), old, uintptr(unsafe.Pointer(spn)), sspiContextFlags, 0, 0x10, inptr, 0, uintptr(unsafe.Pointer(&c.context)), uintptr(unsafe.Pointer(&od)), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&expiry)))
+	s, _, _ := initialize.Call(
+		uintptr(unsafe.Pointer(&c.credentials)),
+		uintptr(unsafe.Pointer(old)),
+		uintptr(unsafe.Pointer(spn)),
+		sspiContextFlags,
+		0,
+		0x10,
+		uintptr(unsafe.Pointer(inDesc)),
+		0,
+		uintptr(unsafe.Pointer(&c.context)),
+		uintptr(unsafe.Pointer(&od)),
+		uintptr(unsafe.Pointer(&attrs)),
+		uintptr(unsafe.Pointer(&expiry)),
+	)
 	runtime.KeepAlive(input)
 	runtime.KeepAlive(spn)
+	runtime.KeepAlive(ib)
 	runtime.KeepAlive(id)
 	runtime.KeepAlive(c)
 	defer func() {
@@ -185,6 +212,12 @@ func (c *context) Step(target string, input []byte) (out []byte, complete bool, 
 	return out, c.established, nil
 }
 func (c *context) Close() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.closeLocked()
+}
+
+func (c *context) closeLocked() error {
 	if c.closed {
 		return nil
 	}

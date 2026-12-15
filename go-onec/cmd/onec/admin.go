@@ -79,14 +79,10 @@ func runAdminWithInput(args []string, out, diagnostic io.Writer, execute adminRu
 		return cliUsage(errors.New("unknown administration command; use onec admin --help"))
 	}
 	f := flag.NewFlagSet("onec admin "+operation, flag.ContinueOnError)
-	// flag errors echo invalid values. Never echo arbitrary argv, including an
-	// accidentally supplied password, to either the diagnostic stream or main.
-	f.SetOutput(io.Discard)
+	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintf(diagnostic, "Usage: onec admin %s [options]\nPreview performs no network, credential or security-provider access.\n", operation)
-		f.SetOutput(diagnostic)
-		printFlagGroups(f, diagnostic)
-		f.SetOutput(io.Discard)
+		fmt.Fprintf(out, "Usage: onec admin %s [options]\nPreview performs no network, credential or security-provider access.\n", operation)
+		printFlagGroups(f, out)
 	}
 	var cfg onec.AdminConfig
 	var proxy proxyOptions
@@ -121,18 +117,8 @@ func runAdminWithInput(args []string, out, diagnostic io.Writer, execute adminRu
 		f.StringVar(&request.Setting, "setting", "", "security-level, recycle-lifetime, recycle-expiration, fault-tolerance, load-balancing-mode, kill-problem-processes, or kill-by-memory-with-dump")
 		f.StringVar(&value, "value", "", "required decimal value; security-level 0..2; load-balancing/kill settings 0..1; lifetime/expiration/fault-tolerance 0..2147483647")
 	}
-	addReadableFlags(f)
-	if err := f.Parse(args[1:]); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return cliUsage(errors.New("invalid administration options; use onec admin <command> --help"))
-	}
-	if err := validateFlagSpellings(f); err != nil {
-		return cliUsage(err)
-	}
-	if f.NArg() != 0 {
-		return cliUsage(errors.New("unexpected administration positional arguments"))
+	if help, err := parseCommandFlags(f, args[1:]); help || err != nil {
+		return err
 	}
 	var emptyEnvName bool
 	f.Visit(func(option *flag.Flag) {
@@ -141,10 +127,10 @@ func runAdminWithInput(args []string, out, diagnostic io.Writer, execute adminRu
 		}
 	})
 	if emptyEnvName {
-		return errors.New("password environment options require a nonempty variable name")
+		return cliUsage(errors.New("password environment options require a nonempty variable name"))
 	}
 	if cfg.Timeout <= 0 || cfg.Timeout > 5*time.Minute {
-		return errors.New("administration timeout must be positive and at most 5m")
+		return cliUsage(errors.New("administration timeout must be positive and at most 5m"))
 	}
 	cfg.TransportPolicy = onec.TransportPolicy(transportPolicy)
 	var proxyErr error
@@ -153,23 +139,23 @@ func runAdminWithInput(args []string, out, diagnostic io.Writer, execute adminRu
 		return cliUsage(proxyErr)
 	}
 	if err := onec.ValidateAdminConfig(cfg); err != nil {
-		return errors.New("invalid administration connection configuration; check agent endpoint, transport, transport policy and client version format")
+		return cliUsage(errors.New("invalid administration connection configuration; check agent endpoint, transport, transport policy and client version format"))
 	}
 	if err := agent.validate("agent"); err != nil {
-		return err
+		return cliUsage(err)
 	}
 	if err := cluster.validate("cluster"); err != nil {
-		return err
+		return cliUsage(err)
 	}
 	if operation == "set" {
 		parsed, err := strconv.ParseUint(value, 10, 32)
 		if err != nil || strings.HasPrefix(value, "+") {
-			return errors.New("set requires --value as an unsigned 32-bit decimal integer")
+			return cliUsage(errors.New("set requires --value as an unsigned 32-bit decimal integer"))
 		}
 		request.Value = uint32(parsed)
 	}
 	if err := onec.ValidateAdminRequest(request); err != nil {
-		return errors.New("invalid administration request; check explicit target UUIDs and setting/value bounds")
+		return cliUsage(errors.New("invalid administration request; check explicit target UUIDs and setting/value bounds"))
 	}
 	report := map[string]any{
 		"mode": "preview", "operation": "admin " + operation, "agent": cfg.Agent,

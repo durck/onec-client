@@ -12,9 +12,7 @@ import (
 
 func runInspect(args []string, out, diagnostic io.Writer) error {
 	f := flag.NewFlagSet("onec inspect", flag.ContinueOnError)
-	// Flag parser errors may contain user input (including mistakenly supplied
-	// credentials). Return a fixed message instead of forwarding that text.
-	f.SetOutput(io.Discard)
+	f.SetOutput(out)
 	var input, format string
 	var jsonOutput bool
 	var options inspect.Options
@@ -26,13 +24,19 @@ func runInspect(args []string, out, diagnostic io.Writer) error {
 	f.IntVar(&options.Atoms, "max-atoms", 100000, "atoms/values per record; maximum 250000")
 	f.IntVar(&options.Events, "max-events", 4096, "retained event limit; maximum 16384")
 	f.Usage = func() {
-		fmt.Fprintln(diagnostic, "Usage: onec inspect [options] <tcp-payload-file>\nOffline, redacted inspection of one reassembled TCP direction. PCAP/PCAPNG and hex dumps require extraction first. No network access occurs.")
-		f.SetOutput(diagnostic)
-		printFlagGroups(f, diagnostic)
-		f.SetOutput(io.Discard)
+		fmt.Fprintln(out, "Usage: onec inspect [options] <tcp-payload-file>\nOffline, redacted inspection of one reassembled TCP direction. PCAP/PCAPNG and hex dumps require extraction first. No network access occurs.")
+		printFlagGroups(f, out)
 	}
-	if err := f.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
+	// Suppress flag's default usage dump and echoed values on parse errors.
+	usage := f.Usage
+	f.Usage = func() {}
+	f.SetOutput(io.Discard)
+	parseErr := f.Parse(args)
+	f.Usage = usage
+	f.SetOutput(out)
+	if parseErr != nil {
+		if errors.Is(parseErr, flag.ErrHelp) {
+			usage()
 			return nil
 		}
 		return cliUsage(errors.New("invalid inspect options; use onec inspect --help"))
@@ -40,19 +44,19 @@ func runInspect(args []string, out, diagnostic io.Writer) error {
 	if f.NArg() == 1 && input == "" {
 		input = f.Arg(0)
 	} else if f.NArg() != 0 {
-		return errors.New("inspect requires exactly one input file")
+		return cliUsage(errors.New("inspect requires exactly one input file"))
 	}
 	if input == "" {
-		return errors.New("inspect requires an input file")
+		return cliUsage(errors.New("inspect requires an input file"))
 	}
 	if format != "human" && format != "json" {
-		return errors.New("inspect format must be human or json")
+		return cliUsage(errors.New("inspect format must be human or json"))
 	}
 	if jsonOutput || wantsJSON(out) {
 		format = "json"
 	}
 	if options.InputBytes < 1 || options.RecordBytes < 1 || options.Atoms < 1 || options.Events < 1 {
-		return errors.New("inspect limits must be positive")
+		return cliUsage(errors.New("inspect limits must be positive"))
 	}
 	file, err := os.Open(input)
 	if err != nil {

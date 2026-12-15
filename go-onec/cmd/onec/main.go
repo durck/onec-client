@@ -40,6 +40,9 @@ func runCommand(args []string, out, diagnostic io.Writer) error {
 			printRootHelp(out)
 			return nil
 		}
+		if len(args) > 3 {
+			return cliUsage(fmt.Errorf("unknown help topic; use onec --help"))
+		}
 		topic := append([]string(nil), args[1:]...)
 		return run(append(topic, "--help"), out, diagnostic)
 	}
@@ -86,7 +89,7 @@ func isHelp(arg string) bool {
 }
 
 func runRootCommand(command string, args []string, out, diagnostic io.Writer) error {
-	flags, options := newCommandFlags("onec "+command, diagnostic)
+	flags, options := newCommandFlags("onec "+command, out)
 	if help, err := parseCommandFlags(flags, args); help || err != nil {
 		return err
 	}

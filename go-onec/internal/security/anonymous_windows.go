@@ -24,8 +24,6 @@ type anonymousContext struct {
 	context
 	empty    uint16
 	identity anonymousIdentity
-	target   string
-	started  bool
 }
 
 // NewAnonymous creates fresh, explicitly empty NTLM credentials. It never uses
@@ -51,6 +49,8 @@ func NewAnonymous() (Context, error) {
 }
 
 func (c *anonymousContext) Name() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed {
 		return "", errors.New("anonymous SSPI is closed")
 	}
@@ -59,6 +59,8 @@ func (c *anonymousContext) Name() (string, error) {
 }
 
 func (c *anonymousContext) Mechanism() (string, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed || !c.established {
 		return "", errors.New("anonymous SSPI context is not established")
 	}
@@ -66,6 +68,8 @@ func (c *anonymousContext) Mechanism() (string, error) {
 }
 
 func (c *anonymousContext) Step(target string, input []byte) (out []byte, complete bool, err error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
 	if c.closed {
 		return nil, false, errors.New("anonymous SSPI is closed")
 	}
@@ -74,13 +78,13 @@ func (c *anonymousContext) Step(target string, input []byte) (out []byte, comple
 			clear(out)
 			out = nil
 			complete = false
-			err = errors.Join(err, c.Close())
+			err = errors.Join(err, c.closeLocked())
 		}
 	}()
 	if c.established {
 		return nil, false, errors.New("anonymous SSPI exchange is already complete")
 	}
-	if target == "" || c.started && target != c.target {
+	if target == "" || len(target) > 4096 || c.started && target != c.target {
 		return nil, false, errors.New("invalid or changed anonymous SSPI target")
 	}
 	if c.started {
@@ -94,23 +98,38 @@ func (c *anonymousContext) Step(target string, input []byte) (out []byte, comple
 	if err != nil {
 		return nil, false, errors.New("invalid anonymous SSPI target")
 	}
-	var old, inptr uintptr
+	var old *handle
 	if c.hasContext {
-		old = uintptr(unsafe.Pointer(&c.context.context))
+		old = &c.context.context
 	}
+	var inDesc *descriptor
 	ib := secBuffer{Size: uint32(len(input)), Type: 2}
 	id := descriptor{Count: 1, Buffers: &ib}
 	if len(input) > 0 {
 		ib.Data = unsafe.Pointer(&input[0])
-		inptr = uintptr(unsafe.Pointer(&id))
+		inDesc = &id
 	}
 	ob := secBuffer{Type: 2}
 	od := descriptor{Count: 1, Buffers: &ob}
 	var attrs uint32
 	var expiry int64
-	s, _, _ := initialize.Call(uintptr(unsafe.Pointer(&c.credentials)), old, uintptr(unsafe.Pointer(spn)), sspiContextFlags|anonymousNullSession, 0, 0x10, inptr, 0, uintptr(unsafe.Pointer(&c.context.context)), uintptr(unsafe.Pointer(&od)), uintptr(unsafe.Pointer(&attrs)), uintptr(unsafe.Pointer(&expiry)))
+	s, _, _ := initialize.Call(
+		uintptr(unsafe.Pointer(&c.credentials)),
+		uintptr(unsafe.Pointer(old)),
+		uintptr(unsafe.Pointer(spn)),
+		sspiContextFlags|anonymousNullSession,
+		0,
+		0x10,
+		uintptr(unsafe.Pointer(inDesc)),
+		0,
+		uintptr(unsafe.Pointer(&c.context.context)),
+		uintptr(unsafe.Pointer(&od)),
+		uintptr(unsafe.Pointer(&attrs)),
+		uintptr(unsafe.Pointer(&expiry)),
+	)
 	runtime.KeepAlive(input)
 	runtime.KeepAlive(spn)
+	runtime.KeepAlive(ib)
 	runtime.KeepAlive(id)
 	runtime.KeepAlive(c)
 	defer func() {

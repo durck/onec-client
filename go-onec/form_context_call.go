@@ -3,6 +3,7 @@ package onec
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 	"strings"
 )
@@ -176,7 +177,7 @@ func (c *Client) CallWithContext(ctx context.Context, form Form, method string, 
 		}
 		state.usable = false
 		result.State = state.view()
-		return result, errors.New("form context call failed; context retired")
+		return result, fmt.Errorf("form context call failed; context retired: %w", err)
 	}
 	value, err := candidate.apply(doc)
 	if err != nil {

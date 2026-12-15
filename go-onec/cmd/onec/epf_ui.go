@@ -15,8 +15,9 @@ import (
 )
 
 func runEPFUI(args []string, out, diagnostic io.Writer) error {
-	flags, common := newCommandFlags("onec epf ui", diagnostic)
+	flags, common := newCommandFlags("onec epf ui", out)
 	options := addEPFFlags(flags, "methods")
+	flags.BoolVar(&options.confirmOpen, "confirm-open", false, "explicitly accept this EPF's opening warning once; the platform may retain this decision")
 	duration := flags.Duration("duration", 20*time.Minute, "maximum UI session lifetime; closing a tab does not log out")
 	port := flags.Int("port", 0, "local IPv4 loopback port; 0 selects a free port")
 	language := flags.String("language", "ru", "form presentation language")
@@ -25,23 +26,24 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 		return err
 	}
 	if *duration <= 0 || *duration > 8*time.Hour || *port < 0 || *port > 65535 {
-		return errors.New("invalid UI duration or port")
+		return cliUsage(errors.New("invalid UI duration or port"))
 	}
 	cfg, err := common.config(true)
 	if err != nil {
 		return err
 	}
 	if cfg.Timeout > 5*time.Minute || !validUILanguage(*language) {
-		return errors.New("UI requires a timeout at most 5m and an ASCII language tag up to 32 characters")
+		return cliUsage(errors.New("UI requires a timeout at most 5m and an ASCII language tag up to 32 characters"))
 	}
 	formOptions, _, err := options.validate("methods")
 	if err != nil {
-		return err
+		return cliUsage(err)
 	}
 	if !common.apply {
 		preview := common.preview("ui", cfg)
 		preview["command_group"] = "epf"
 		preview["epf"], preview["upload"], preview["form"] = options.path, options.upload, formOptions.Name
+		preview["confirm_open"] = options.confirmOpen
 		preview["listen"] = net.JoinHostPort("127.0.0.1", strconv.Itoa(*port))
 		preview["duration"], preview["language"] = duration.String(), *language
 		preview["form_preview_read_only"], preview["client_bsl_execution"] = !*interactive, false
@@ -85,13 +87,18 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 		}
 		closeErr := client.Close()
 		report := map[string]any{"mode": "apply", "command_group": "epf", "operation": "ui", "success": operationErr == nil && formErr == nil && closeErr == nil, "form_opened": opened, "form_close_confirmed": opened && formErr == nil, "stats": client.Stats()}
+		var uiErr error
 		if ui != nil {
-			report["ui"] = ui.Stats()
+			stats := ui.Stats()
+			report["ui"] = stats
 			report["lifecycle_success"] = operationErr == nil && formErr == nil && closeErr == nil
-			report["success"] = operationErr == nil && formErr == nil && closeErr == nil && ui.Stats().Unconfirmed == 0
+			report["success"] = operationErr == nil && formErr == nil && closeErr == nil && stats.Unconfirmed == 0
+			if stats.Unconfirmed > 0 {
+				uiErr = errors.New("one or more UI calls failed or remained unconfirmed")
+			}
 		}
 		writeErr := writeCommandReport(out, report)
-		return errors.Join(operationErr, formErr, closeErr, writeErr)
+		return errors.Join(operationErr, uiErr, formErr, closeErr, writeErr)
 	}
 	defer client.Close()
 	if err := client.Login(initial, credentials); err != nil {
@@ -99,11 +106,18 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 		return finish(err)
 	}
 	credentials = onec.Credentials{}
-	var processing onec.Processing
-	if options.upload == "extmd" {
-		processing, err = client.AttachProcessing(initial, epf, filepath.Base(options.path))
-	} else {
-		processing, err = client.UploadProcessing(initial, epf, filepath.Base(options.path))
+	upload := func() (onec.Processing, error) {
+		if options.upload == "extmd" {
+			return client.AttachProcessing(initial, epf, filepath.Base(options.path))
+		}
+		return client.UploadProcessing(initial, epf, filepath.Base(options.path))
+	}
+	processing, err := upload()
+	var challenge *onec.ProcessingSecurityError
+	if options.confirmOpen && errors.As(err, &challenge) {
+		if err = client.ConfirmProcessingSecurity(initial, challenge); err == nil {
+			processing, err = upload()
+		}
 	}
 	if err != nil {
 		doneInitial()
@@ -153,7 +167,7 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 	server := &http.Server{Handler: ui, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: cfg.Timeout + 5*time.Second, IdleTimeout: 30 * time.Second, MaxHeaderBytes: 8192, BaseContext: func(net.Listener) context.Context { return lifetime }}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- server.Serve(listener) }()
-	if _, err := fmt.Fprintf(diagnostic, "EPF UI: %s\nSession lifetime: %s. Use the Close session button or Ctrl+C; closing the browser tab alone does not log out.\n", ui.URL(), *duration); err != nil {
+	if _, err := fmt.Fprintf(diagnostic, "EPF UI: %s\nSession lifetime: %s. Use the \"Завершить сеанс\" button or Ctrl+C; closing the browser tab alone does not log out.\n", ui.URL(), *duration); err != nil {
 		cancel()
 		_ = server.Close()
 		return finish(err)
@@ -170,11 +184,12 @@ func runEPFUI(args []string, out, diagnostic io.Writer) error {
 	cancel()
 	shutdownCtx, doneShutdown := context.WithTimeout(context.Background(), 10*time.Second)
 	shutdownErr := server.Shutdown(shutdownCtx)
-	doneShutdown()
 	if shutdownErr != nil {
 		_ = server.Close()
 	}
-	return finish(errors.Join(operationErr, shutdownErr))
+	drainErr := ui.Close(shutdownCtx)
+	doneShutdown()
+	return finish(errors.Join(operationErr, shutdownErr, drainErr))
 }
 
 func validUILanguage(language string) bool {

@@ -76,6 +76,9 @@ func (c *connection) exchange(ctx context.Context, p []byte) (out []byte, err er
 	if len(p) > 1024*1024 {
 		return nil, errors.New("RPC request limit exceeded")
 	}
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
 	c.sync = false
 	c.rounds++
 	defer func() {
@@ -288,6 +291,7 @@ func openConnectionOwned(ctx context.Context, cfg Config, address string, kind w
 			return nil, errors.New("missing bootstrap security token")
 		}
 	}
+	clear(input)
 	return nil, errors.New("bootstrap security round limit")
 }
 func (c *connection) query(ctx context.Context, iid wire.UUID) error {

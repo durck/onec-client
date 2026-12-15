@@ -221,7 +221,7 @@ func authCheckCase(ctx context.Context, cfg onec.Config, credentials onec.Creden
 }
 
 func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
-	flags, options := newCommandFlags("onec auth-check", diagnostic)
+	flags, options := newCommandFlags("onec auth-check", out)
 	options.auth = "legacy"
 	flags.Lookup("auth").DefValue = "legacy"
 	flags.Lookup("auth").Usage = "input prompt mode; leave legacy and select protocols with --methods"
@@ -229,7 +229,7 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 	var methodsRaw, reportPath, fixturePath string
 	var extended, confirmEPF bool
 	flags.StringVar(&methodsRaw, "methods", "legacy,v1,v2,v3", "distinct password methods to test with the same known credentials")
-	flags.StringVar(&reportPath, "report-file", "", "new JSONL report path; required with --apply")
+	flags.StringVar(&reportPath, "report-file", "", "new JSONL report path; required with --execute")
 	flags.StringVar(&fixturePath, "control-epf", "", "optional pinned NativeFormProbe.epf; enables methods/call/form-close acceptance")
 	flags.BoolVar(&extended, "extended", false, "after successful baselines: legacy refusal-to-success and two parallel successful logins")
 	flags.BoolVar(&confirmEPF, "confirm-control-epf", false, "explicitly accept the pinned control EPF's opening warning once; the platform may retain this decision")
@@ -238,17 +238,17 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 	}
 	methods, err := checkMethods(methodsRaw)
 	if err != nil {
-		return err
+		return cliUsage(err)
 	}
 	if options.auth != "legacy" || options.ticketFile != "" || options.kerberosSPN != "" || options.kdc != "" ||
 		options.ntlm != "" || options.ntlmUser != "" || options.ntlmDomain != "" || options.ntlmSecretStdin {
-		return errors.New("auth-check accepts one infobase username/password; select protocols with --methods")
+		return cliUsage(errors.New("auth-check accepts one infobase username/password; select protocols with --methods"))
 	}
 	if options.worker == "" {
-		return errors.New("auth-check requires an explicit --worker endpoint")
+		return cliUsage(errors.New("auth-check requires an explicit --worker endpoint"))
 	}
 	if confirmEPF && fixturePath == "" {
-		return errors.New("--confirm-control-epf requires the pinned --control-epf")
+		return cliUsage(errors.New("--confirm-control-epf requires the pinned --control-epf"))
 	}
 	cfg, err := options.config(true)
 	if err != nil {
@@ -269,7 +269,7 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 		return writePreview(out, plan)
 	}
 	if reportPath == "" {
-		return errors.New("--report-file is required with --apply")
+		return cliUsage(errors.New("--report-file is required with --execute"))
 	}
 	var fixture []byte
 	if fixturePath != "" {
@@ -284,6 +284,11 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 			return errors.New("control fixture does not match pinned NativeFormProbe.epf")
 		}
 	}
+	credentials, err := options.credentials(cfg, diagnostic)
+	if err != nil {
+		return errors.New("could not read local acceptance credentials")
+	}
+	defer func() { credentials = onec.Credentials{} }()
 	report, err := os.OpenFile(reportPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 	if err != nil {
 		return errors.New("cannot create report; select a nonexistent writable path")
@@ -295,11 +300,6 @@ func runAuthCheck(args []string, out, diagnostic io.Writer) (resultErr error) {
 	if err := encoder.Encode(plan); err != nil {
 		return errors.New("cannot write acceptance plan")
 	}
-	credentials, err := options.credentials(cfg, diagnostic)
-	if err != nil {
-		return errors.New("could not read local acceptance credentials")
-	}
-	defer func() { credentials = onec.Credentials{} }()
 	ctx, cancel := commandSignalContext()
 	defer cancel()
 	var results []authCheckResult

@@ -136,8 +136,9 @@ differences is not a security verdict. Incomplete reports cannot be baselines.
 Exit codes for this command: `0` complete operation/preview/help; `1` operational
 failure, or warning findings when `--fail-on-findings` is supplied; `2` invalid
 arguments or incompatible baseline. Warning findings do not fail by default.
-The `web completion` subcommand emits scoped completion snippets for bash, zsh,
-fish and PowerShell; it does not install or execute them.
+The `web completion` subcommand is an alias for `onec completion` and emits
+command-aware completion snippets for bash, zsh, fish and PowerShell; it does
+not install or execute them.
 
 ## Basic authentication and provenance
 

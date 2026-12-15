@@ -13,22 +13,17 @@ import (
 // This inspector is offline and has no connection or credential flags.
 func runEPFLifecycle(args []string, out, diagnostic io.Writer) error {
 	f := flag.NewFlagSet("onec epf lifecycle", flag.ContinueOnError)
-	f.SetOutput(io.Discard)
+	f.SetOutput(out)
 	input := f.String("elements", "", "strict JSON elements document, without the response envelope")
 	f.Usage = func() {
-		fmt.Fprintln(diagnostic, "Usage: onec epf lifecycle --elements elements.json\nOffline inspection of form-level event chains. No server connection or code execution.")
-		f.SetOutput(diagnostic)
-		printFlagGroups(f, diagnostic)
-		f.SetOutput(io.Discard)
+		fmt.Fprintln(out, "Usage: onec epf lifecycle --elements elements.json\nOffline inspection of form-level event chains. No server connection or code execution.")
+		printFlagGroups(f, out)
 	}
-	if err := f.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return nil
-		}
-		return cliUsage(errors.New("invalid lifecycle options; use onec epf lifecycle --help"))
+	if help, err := parseCommandFlags(f, args); help || err != nil {
+		return err
 	}
-	if *input == "" || f.NArg() != 0 {
-		return cliUsage(errors.New("lifecycle requires --elements and no positional arguments"))
+	if *input == "" {
+		return cliUsage(errors.New("lifecycle requires --elements"))
 	}
 	file, err := os.Open(*input)
 	if err != nil {
@@ -42,6 +37,9 @@ func runEPFLifecycle(args []string, out, diagnostic io.Writer) error {
 	data, err := io.ReadAll(io.LimitReader(file, wire.MaxFile+1))
 	if err != nil {
 		return errors.New("cannot read lifecycle elements file")
+	}
+	if len(data) > wire.MaxFile {
+		return errors.New("lifecycle input must be a regular file no larger than 512 KiB")
 	}
 	plan, err := onec.InspectFormLifecycle(data)
 	if err != nil {

@@ -55,7 +55,11 @@ func writeCommandReport(out io.Writer, report any) error {
 			}
 		}
 	}
-	fmt.Fprintf(&b, "\n  %s  %s\n", terminalAccent(w, code, heading), terminalText(operation))
+	if operation != "" {
+		fmt.Fprintf(&b, "\n  %s  %s\n", terminalAccent(w, code, heading), terminalText(operation))
+	} else {
+		fmt.Fprintf(&b, "\n  %s\n", terminalAccent(w, code, heading))
+	}
 	fmt.Fprintln(&b, "  "+strings.Repeat("─", min(max(w.width-4, 36), 76)))
 	renderReportValue(&b, value, "  ", w.verbose, 0, w.width)
 	if heading == "PREVIEW" {
@@ -134,7 +138,7 @@ func renderReportValue(b *strings.Builder, value any, indent string, verbose boo
 				continue
 			}
 			if !verbose {
-				if item == nil || item == "" || key == "profile" || key == "network_requests_sent" {
+				if item == nil || (item == "" && key != "value") || key == "profile" || key == "network_requests_sent" {
 					continue
 				}
 				if key == "server" && value["worker"] != nil && value["worker"] != "" {

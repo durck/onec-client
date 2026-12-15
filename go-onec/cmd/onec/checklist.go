@@ -240,7 +240,11 @@ func (s *checklistRun) admin(base checklistResult, r onec.AdminRequest, check st
 	cleanup := checklistAdminCleanup(result)
 	if err != nil {
 		status, detail := checklistFailure(err)
-		if !base.Attempted || checklistAdminAuthenticated(result, r) || r.ClusterAuth != nil && r.AgentAuth != nil && !result.Stats.AgentAuthenticated {
+		unauthAdminList := (check == "agent_admin_list" || check == "cluster_admin_list") && (r.AgentAuth == nil || result.Stats.AgentAuthenticated) && r.ClusterAuth == nil
+		if status == "not_accepted" && !base.Attempted && unauthAdminList {
+			status = "info"
+			detail = "Unauthenticated administrator listing was refused"
+		} else if !base.Attempted || checklistAdminAuthenticated(result, r) || r.ClusterAuth != nil && r.AgentAuth != nil && !result.Stats.AgentAuthenticated {
 			if status == "not_accepted" {
 				detail = "Administrative RPC request failed during inventory read or after authentication"
 			}
@@ -271,10 +275,10 @@ func checklistAdminAuthenticated(result onec.AdminResult, request onec.AdminRequ
 // Credential outcomes are separate from the following read and cleanup: an
 // authenticated flag remains evidence even when either later stage fails.
 func (s *checklistRun) adminCredential(base checklistResult, r onec.AdminRequest, check string) (onec.AdminResult, bool) {
+	base.Endpoint = net.JoinHostPort(base.routeHost(), strconv.Itoa(s.o.AgentPort))
 	if !s.attempt(base, check) {
 		return onec.AdminResult{}, false
 	}
-	base.Endpoint = net.JoinHostPort(base.routeHost(), strconv.Itoa(s.o.AgentPort))
 	base.Attempted = true
 	result, ok := s.admin(base, r, check+"_operation")
 	accepted := checklistAdminAuthenticated(result, r)

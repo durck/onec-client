@@ -232,7 +232,7 @@ func executeLoginBatch(ctx context.Context, cfg onec.Config, method onec.AuthMet
 }
 
 func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
-	flags, common := newCommandFlags("onec login-batch", diagnostic)
+	flags, common := newCommandFlags("onec login-batch", out)
 	common.auth = ""
 	flags.Lookup("auth").DefValue = ""
 	flags.Lookup("timeout").Usage = "timeout for each dial/login attempt; cleanup has its own timeout"
@@ -253,33 +253,33 @@ func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
 		return err
 	}
 	if mode != "shared" && mode != "paired" && mode != "matrix" {
-		return errors.New("explicit --mode shared|paired|matrix is required")
+		return cliUsage(errors.New("explicit --mode shared|paired|matrix is required"))
 	}
 	if common.auth != "legacy" && common.auth != "v1" && common.auth != "v2" && common.auth != "v3" {
-		return errors.New("batch requires explicit --auth legacy|v1|v2|v3; Windows identity cannot select arbitrary infobase users")
+		return cliUsage(errors.New("batch requires explicit --auth legacy|v1|v2|v3; Windows identity cannot select arbitrary infobase users"))
 	}
 	if common.user != "" || common.ticketFile != "" || common.kerberosSPN != "" || common.kdc != "" ||
 		common.ntlm != "" || common.ntlmDomain != "" || common.ntlmUser != "" || common.ntlmSecretStdin {
-		return errors.New("batch uses infobase usernames/passwords; single-user and explicit OS-credential flags are excluded")
+		return cliUsage(errors.New("batch uses infobase usernames/passwords; single-user and explicit OS-credential flags are excluded"))
 	}
 	if usersPath == "" || (mode != "shared" && passwordsPath == "") ||
 		(common.passwordStdin && (mode != "shared" || passwordsPath != "")) {
-		return errors.New("provide --users-file and a password source compatible with the selected mode")
+		return cliUsage(errors.New("provide --users-file and a password source compatible with the selected mode"))
 	}
 	if format != "jsonl" && format != "csv" {
-		return errors.New("--format must be jsonl or csv")
+		return cliUsage(errors.New("--format must be jsonl or csv"))
 	}
 	if interval < 0 || interval > time.Hour {
-		return errors.New("--interval must be between 0 and 1h")
+		return cliUsage(errors.New("--interval must be between 0 and 1h"))
 	}
 	if workers < 1 || workers > 16 {
-		return errors.New("--workers must be between 1 and 16")
+		return cliUsage(errors.New("--workers must be between 1 and 16"))
 	}
 	if connectionMode != "fresh" && connectionMode != "reuse-refused" {
-		return errors.New("--connection-mode must be fresh or reuse-refused")
+		return cliUsage(errors.New("--connection-mode must be fresh or reuse-refused"))
 	}
 	if connectionMode == "reuse-refused" && common.auth != "legacy" {
-		return errors.New("connection reuse is currently supported only with --auth legacy")
+		return cliUsage(errors.New("connection reuse is currently supported only with --auth legacy"))
 	}
 	configOptions := *common
 	configOptions.passwordStdin = false
@@ -315,22 +315,6 @@ func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
 		return writePreview(out, plan)
 	}
 
-	// Establish the report destination before prompting or opening a connection.
-	destination := out
-	var reportFile *os.File
-	if reportPath != "" {
-		file, err := os.OpenFile(reportPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-		if err != nil {
-			return errors.New("cannot create new report file; choose a nonexistent writable path")
-		}
-		reportFile = file
-		defer func() {
-			if e := file.Close(); e != nil {
-				resultErr = errors.Join(resultErr, errors.New("report close failed"))
-			}
-		}()
-		destination = file
-	}
 	if passwordsPath == "" {
 		var parsed []string
 		var err error
@@ -351,6 +335,23 @@ func runLoginBatch(args []string, out, diagnostic io.Writer) (resultErr error) {
 			return errors.New("shared password must be one valid line")
 		}
 		input.passwords = parsed
+	}
+	// Establish the report destination only after local input succeeds so a
+	// cancelled password prompt never leaves an empty O_EXCL file behind.
+	destination := out
+	var reportFile *os.File
+	if reportPath != "" {
+		file, err := os.OpenFile(reportPath, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
+		if err != nil {
+			return errors.New("cannot create new report file; choose a nonexistent writable path")
+		}
+		reportFile = file
+		defer func() {
+			if e := file.Close(); e != nil {
+				resultErr = errors.Join(resultErr, errors.New("report close failed"))
+			}
+		}()
+		destination = file
 	}
 	plan["mode"] = "apply"
 	plan["password_input_required"] = false

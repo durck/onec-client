@@ -45,10 +45,10 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		return webUsage(errors.New("use onec web enum, login, basic-check or completion"))
 	}
 	f := flag.NewFlagSet("onec web enum", flag.ContinueOnError)
-	f.SetOutput(diagnostic)
+	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintln(diagnostic, "Usage: onec web enum --url https://example.invalid/demo/ru_RU/ [options]\nAnonymous fixed profile: GET metadata plus one empty POST for authentication settings.\nNo login, redirects, cookie reuse, record queries or downloaded script execution.\nExample: onec web enum --url https://example.invalid/demo/ru_RU/ --execute --out first.json\nCompare: add --baseline first.json --out second.json --fail-on-findings")
-		printFlagGroups(f, diagnostic)
+		fmt.Fprintln(out, "Usage: onec web enum --url https://example.invalid/demo/ru_RU/ [options]\nAnonymous fixed profile: GET metadata plus one empty POST for authentication settings.\nNo login, redirects, cookie reuse, record queries or downloaded script execution.\nCompare runs with --baseline first.json --out second.json --fail-on-findings.")
+		printFlagGroups(f, out)
 	}
 	var c webprobe.Config
 	var apply, jsonOutput, fail bool
@@ -76,7 +76,11 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 		return webUsage(err)
 	}
 	if !apply {
-		return writePreview(out, map[string]any{"mode": "preview", "operation": "web enum", "network_requests_sent": false, "plan": p, "tls_verification_disabled": c.Insecure, "baseline": baselinePath, "out": outPath, "limits": map[string]any{"request_timeout": "15s", "interval": "250ms", "total_bytes": 32 << 20, "body_bytes_default": 1 << 20, "body_bytes_with_assets": 8 << 20}, "note": "sysver is added from the entry page when recognized; no redirects followed"})
+		preview := map[string]any{"mode": "preview", "operation": "web enum", "network_requests_sent": false, "plan": p, "tls_verification_disabled": c.Insecure, "baseline": baselinePath, "out": outPath, "limits": map[string]any{"request_timeout": "15s", "interval": "250ms", "total_bytes": 32 << 20, "body_bytes_default": 1 << 20, "body_bytes_with_assets": 8 << 20}, "note": "sysver is added from the entry page when recognized; no redirects followed"}
+		if jsonOutput {
+			return json.NewEncoder(out).Encode(preview)
+		}
+		return writePreview(out, preview)
 	}
 	var baseline webprobe.Report
 	if baselinePath != "" {
@@ -148,7 +152,7 @@ func writeWebReport(out io.Writer, r webprobe.Report) error {
 	w := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	fmt.Fprintln(w, "ENDPOINT\tHTTP\tKIND\tBYTES\tAUTH")
 	for _, x := range r.Results {
-		fmt.Fprintf(w, "%s\t%d\t%s\t%d\t%s\n", x.Request.ID, x.Status, x.Kind, x.Bytes, strings.Join(x.AuthSchemes, ","))
+		fmt.Fprintf(w, "%s\t%d\t%s\t%d\t%s\n", x.Request.ID, x.Status, x.Kind, x.Bytes, terminalText(strings.Join(x.AuthSchemes, ",")))
 	}
 	w.Flush()
 	for _, x := range r.Results {
@@ -163,7 +167,7 @@ func writeWebReport(out io.Writer, r webprobe.Report) error {
 			fmt.Fprintf(&b, "%s: %s\n", x.Request.ID, terminalText(string(data)))
 		}
 		if x.Error != "" {
-			fmt.Fprintf(&b, "ERROR [%s]: %q\n", x.Request.ID, terminalText(x.Error))
+			fmt.Fprintf(&b, "ERROR [%s]: %s\n", x.Request.ID, terminalText(x.Error))
 		}
 	}
 	for _, f := range r.Findings {
@@ -175,23 +179,9 @@ func writeWebReport(out io.Writer, r webprobe.Report) error {
 }
 
 func webCompletion(args []string, out io.Writer) error {
-	if len(args) != 1 {
-		return webUsage(errors.New("use onec web completion bash, zsh, fish or powershell"))
+	if len(args) == 0 || len(args) == 1 && isHelp(args[0]) {
+		fmt.Fprintln(out, "Usage: onec web completion <powershell|bash|zsh|fish>\nAlias for onec completion <shell>; prints the full command-aware shell completion script without overwriting non-web commands.")
+		return nil
 	}
-	flags := "--url --assets --insecure --timeout --execute --apply --json --out --baseline --fail-on-findings --user --auth --password-stdin --resource --allow-http --help"
-	var script string
-	switch args[0] {
-	case "bash":
-		script = "_onec_web_complete() { if [[ ${COMP_WORDS[1]} == web ]]; then COMPREPLY=( $(compgen -W 'enum login basic-check completion " + flags + "' -- \"${COMP_WORDS[COMP_CWORD]}\") ); else COMPREPLY=( $(compgen -W 'web' -- \"${COMP_WORDS[COMP_CWORD]}\") ); fi; }; complete -F _onec_web_complete onec\n"
-	case "zsh":
-		script = "#compdef onec\n_onec_web_complete() { if [[ $words[2] == web ]]; then compadd -- enum login basic-check completion " + flags + "; else compadd -- web; fi; }; compdef _onec_web_complete onec\n"
-	case "fish":
-		script = "complete -c onec -f -a web\ncomplete -c onec -f -n '__fish_seen_subcommand_from web' -a 'enum login basic-check completion " + flags + "'\n"
-	case "powershell":
-		script = "Register-ArgumentCompleter -Native -CommandName onec,onec.exe -ScriptBlock { param($wordToComplete, $commandAst, $cursorPosition) ('web enum login basic-check completion " + flags + "').Split(' ') | Where-Object { $_.StartsWith($wordToComplete) } }\n"
-	default:
-		return webUsage(errors.New("supported completion shells: bash, zsh, fish, powershell"))
-	}
-	_, err := io.WriteString(out, script)
-	return err
+	return runCompletion(args, out)
 }

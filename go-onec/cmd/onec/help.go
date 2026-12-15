@@ -89,9 +89,13 @@ func printFlagGroups(f *flag.FlagSet, out io.Writer) {
 			fmt.Fprintln(out, "      "+terminalAccent(out, "90", strings.Join(details, " · ")))
 		}
 	}
+	hasHidden := false
 	for _, group := range groups {
 		if !verboseOutput(out) && (group.title == "Windows credentials" || group.title == "Advanced") {
 			for _, name := range strings.Fields(group.names) {
+				if f.Lookup(name) != nil {
+					hasHidden = true
+				}
 				seen[name] = true
 			}
 			continue
@@ -126,7 +130,7 @@ func printFlagGroups(f *flag.FlagSet, out io.Writer) {
 		}
 	})
 	fmt.Fprintln(out, "\n  -h, --help\n      Show this command's options.")
-	if !verboseOutput(out) {
+	if !verboseOutput(out) && hasHidden {
 		fmt.Fprintf(out, "\nAll options: onec --verbose help %s\n", strings.TrimPrefix(f.Name(), "onec "))
 	}
 	if f.Lookup("apply") != nil {
@@ -176,9 +180,9 @@ func commandExample(name string) string {
 	case "onec admin cluster-admins", "onec admin servers", "onec admin processes", "onec admin bases", "onec admin sessions":
 		return name + " --agent 127.0.0.1:1540 --cluster 00000000-0000-0000-0000-000000000001"
 	case "onec admin terminate-session":
-		return name + " --cluster 00000000-0000-0000-0000-000000000001 --session 00000000-0000-0000-0000-000000000002"
+		return name + " --agent 127.0.0.1:1540 --cluster 00000000-0000-0000-0000-000000000001 --session 00000000-0000-0000-0000-000000000002"
 	case "onec admin set":
-		return name + " --cluster 00000000-0000-0000-0000-000000000001 --setting security-level --value 0"
+		return name + " --agent 127.0.0.1:1540 --cluster 00000000-0000-0000-0000-000000000001 --setting security-level --value 0"
 	case "onec infobases":
 		return name + " --worker 127.0.0.1:1560"
 	case "onec auth-check":

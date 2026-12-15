@@ -413,7 +413,10 @@ func (c *Client) CloseForm(ctx context.Context, form Form) error {
 	if err != nil {
 		return errors.New("cannot encode form release payload")
 	}
-	n, err := c.nextSync()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	n, err := c.peekSync()
 	if err != nil {
 		return err
 	}
@@ -421,6 +424,7 @@ func (c *Client) CloseForm(ctx context.Context, form Form) error {
 	if err != nil {
 		return err
 	}
+	c.lastSync = n
 	form.state.closeAttempted = true
 	h, err := c.exchangeHTTP(ctx, pdu)
 	if err == nil {

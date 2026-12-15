@@ -158,7 +158,7 @@ func (s *Server) contextCall(w http.ResponseWriter, r *http.Request) {
 	}
 	data, err := json.Marshal(result)
 	if err != nil || len(data) > 4<<20 {
-		writeJSON(w, 502, map[string]any{"error": "The server confirmed execution, but the result cannot be displayed. Reload the form state; do not repeat the call.", "execution_confirmed": true, "submitted": result.Submitted})
+		writeJSON(w, 502, map[string]any{"error": "The server confirmed execution, but the result cannot be displayed. Close this session; do not repeat the call.", "execution_confirmed": true, "submitted": result.Submitted})
 		return
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")

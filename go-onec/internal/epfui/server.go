@@ -48,6 +48,7 @@ type Server struct {
 	modelMu        sync.RWMutex
 	modelValue     Model
 	allowed        map[string]bool
+	allowedParams  map[string]int
 	contextAllowed map[string]bool
 	attempted      atomic.Int64
 	confirmed      atomic.Int64
@@ -86,7 +87,7 @@ func New(options Options) (*Server, error) {
 	if err != nil || len(model) > 4<<20 {
 		return nil, errors.New("unsupported UI model")
 	}
-	s := &Server{options: options, prefix: "/" + rand.Text() + "/", host: u.Host, done: make(chan struct{}), model: model, allowed: map[string]bool{}, contextAllowed: map[string]bool{}}
+	s := &Server{options: options, prefix: "/" + rand.Text() + "/", host: u.Host, done: make(chan struct{}), model: model, allowed: map[string]bool{}, allowedParams: map[string]int{}, contextAllowed: map[string]bool{}}
 	// Keep an owned model: callers cannot mutate the live UI through input slices.
 	if err := json.Unmarshal(model, &s.modelValue); err != nil {
 		return nil, errors.New("invalid UI model")
@@ -94,6 +95,7 @@ func New(options Options) (*Server, error) {
 	for _, method := range options.Model.Methods {
 		if method.Exported && method.Context == "no-context" && method.Kind == "function" {
 			s.allowed[method.Name] = true
+			s.allowedParams[method.Name] = method.ParameterCount
 		}
 		if method.Exported && method.Context == "server" && method.Kind == "function" {
 			s.contextAllowed[method.Name] = true
@@ -108,6 +110,26 @@ func (s *Server) URL() string { return s.options.Origin + s.prefix }
 // Done requests shutdown; it does not acknowledge remote logout. The owner
 // must cancel/drain HTTP handlers before releasing the form and 1C session.
 func (s *Server) Done() <-chan struct{} { return s.done }
+
+// Close marks the UI as closing so no new calls can start, then waits for any
+// in-flight call handler to release s.mu or for ctx to expire.
+func (s *Server) Close(ctx context.Context) error {
+	if s.closed.CompareAndSwap(false, true) {
+		close(s.done)
+	}
+	acquired := make(chan struct{})
+	go func() {
+		s.mu.Lock()
+		s.mu.Unlock()
+		close(acquired)
+	}()
+	select {
+	case <-acquired:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
 
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
@@ -199,8 +221,8 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		request.Arguments = json.RawMessage("[]")
 	}
 	arguments, inputErr := valueinput.Arguments(request.Arguments)
-	if inputErr != nil {
-		writeJSON(w, 400, map[string]any{"error": "Invalid scalar function arguments.", "submitted": false})
+	if inputErr != nil || len(arguments) != s.allowedParams[request.Method] {
+		writeJSON(w, 400, map[string]any{"error": "Invalid function arguments or argument count.", "submitted": false})
 		return
 	}
 	// Refuse concurrent clicks rather than queueing uncertain repeated writes.

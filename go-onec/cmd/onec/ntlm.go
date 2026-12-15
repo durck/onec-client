@@ -36,6 +36,10 @@ func (o *commandOptions) prepareSecurity(cfg *onec.Config, diagnostic io.Writer)
 		fmt.Fprintln(diagnostic)
 		if err != nil {
 			err = errors.New("could not read hidden NTLM secret")
+		} else if len(secret) > 4096 {
+			clear(secret)
+			secret = nil
+			err = errors.New("NTLM secret exceeds 4096-byte limit")
 		}
 	}
 	defer clear(secret)

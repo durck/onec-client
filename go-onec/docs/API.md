@@ -262,10 +262,12 @@ result, err := client.CallNoContext(ctx, form, "ProtocolControl")
 if err != nil { return err }
 ```
 
-`ExecuteProcessing(ctx, epf, filename, method, args...)` combines these three
-operations. It leaves the form and session open until session cleanup; it does
-not expose the form handle. Prefer the explicit methods and `CloseForm` for
-repeated operations in a long-lived session. The caller always owns session cleanup.
+`ExecuteProcessing(ctx, epf, filename, method, args...)` combines upload, form
+opening, `CallNoContext`, and best-effort `CloseForm` (with an independent
+5-second cleanup timeout, joining any close error into its return value). It
+leaves the application session open until session cleanup and does not expose
+the form handle. Prefer the explicit methods and `CloseForm` for repeated
+operations in a long-lived session. The caller always owns session cleanup.
 The returned `Processing` and `Form` handles are opaque and tied to their owning
 client. They cannot be supplied to another client or restored from a JSON log.
 

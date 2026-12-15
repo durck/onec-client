@@ -340,6 +340,8 @@ func (c *Client) receiveV1(packet []byte) (Step, error) {
 		clear(r.data)
 	}
 	if count != 1 {
+		clear(noise)
+		clear(rs)
 		return Step{}, errors.New("invalid or ambiguous V1 server challenge")
 	}
 	defer clear(noise)

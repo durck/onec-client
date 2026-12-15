@@ -111,6 +111,9 @@ func (c *AdminClient) invoke(ctx context.Context, method, flags uint32, args ...
 }
 
 func (c *AdminClient) authenticateAgent(ctx context.Context, credentials AdminCredentials) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	c.stats.AgentAuthenticated = false
 	_, err := c.invoke(ctx, 19, 3, adminString(credentials.Username), adminString(credentials.Password))
 	if err == nil {
@@ -120,6 +123,9 @@ func (c *AdminClient) authenticateAgent(ctx context.Context, credentials AdminCr
 }
 
 func (c *AdminClient) authenticateCluster(ctx context.Context, id wire.UUID, credentials AdminCredentials) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	for i, old := range c.stats.AuthenticatedClusters {
 		if old == id.String() {
 			c.stats.AuthenticatedClusters = append(c.stats.AuthenticatedClusters[:i], c.stats.AuthenticatedClusters[i+1:]...)

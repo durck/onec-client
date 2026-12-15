@@ -31,7 +31,9 @@ or automatic use of the Windows account. Never put passwords or credential
 containers in reports or Git. Go strings cannot guarantee zeroization of every
 copy; explicit byte buffers and codec state are cleared where possible.
 
-Both commands emit JSON to stdout and redacted errors to stderr. Exit codes are
+Both commands render readable text on interactive terminals (`--output auto`),
+emit JSON to stdout when piped or with `--output json`, and send redacted errors
+to stderr. Exit codes are
 0 for completed checks/preview/help, 1 for operational/authentication/cleanup
 failure, and 2 for invalid arguments. HTTP status, safe reason codes and phase
 are retained; response text, credential/proof strings, session identifiers,
@@ -43,7 +45,10 @@ loopback IPs. `--allow-http` explicitly permits plaintext HTTP (including a
 localhost hostname). `--insecure` explicitly bypasses certificate validation;
 the report records that choice. These options do not change system trust.
 Legacy query credentials require TLS against a remote server, and server/proxy
-request logging should exclude the query: Base64 is not encryption.
+request logging should exclude the query: Base64 is not encryption. Likewise,
+SecPswd V2/V3 server proof relies on verified TLS to prevent MITM tampering or
+forged acceptance; do not rely on server-proof guarantees under `--allow-http`
+or `--insecure`.
 
 `--timeout` bounds the CLI operation, including DNS, to at most 3 minutes
 (default 45 seconds). Logout receives its own 15-second context even after
@@ -83,8 +88,9 @@ application response must contain the observed `user` and `config` fields;
 their specific value types are not assumed. A 200 HTML page is not a login.
 
 Reports distinguish `credentials_submitted`, `authenticated`,
-`application_ready` and `session_present`. A preliminary anonymous acceptance
-does not prove the supplied password, so `credentials_submitted` stays false.
+`authentication_not_required`, `application_ready` and `session_present`. A
+preliminary anonymous acceptance does not prove the supplied password, so
+`credentials_submitted` stays false and `authentication_not_required` is true.
 `application_ready` means login/password policy permits further application
 startup, not that forms or configuration startup have already executed.
 
@@ -104,7 +110,7 @@ The default resource is `odata/standard.odata/$metadata`; `--resource` also
 accepts the OData root, `hs/`, `ws/` or `ws/<name>?wsdl`. Arbitrary application
 methods, entity queries and SOAP operations are not invoked.
 
-The command first requests the resource anonymously. Only an HTTP401 offering
+The command first requests the resource anonymously. Only an HTTP 401 offering
 Basic permits one credentialed retry to that exact URL. Cookies from the
 anonymous response are not reused, so a cookie cannot mask the password check.
 An initially public 2xx response yields `authentication_not_required=true` and

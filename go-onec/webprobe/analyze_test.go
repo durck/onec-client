@@ -14,6 +14,18 @@ func TestAuthenticationIgnoresQuotedSchemes(t *testing.T) {
 	if !reflect.DeepEqual(schemes, []string{"basic", "digest"}) || realm != "1C-Pub" {
 		t.Fatalf("multi-challenge parse failed: schemes=%v realm=%q", schemes, realm)
 	}
+	schemes, realm = authentication([]string{`Basic charset="UTF-8", realm="1C-UTF8"`})
+	if !reflect.DeepEqual(schemes, []string{"basic"}) || realm != "1C-UTF8" {
+		t.Fatalf("Basic charset-before-realm failed: schemes=%v realm=%q", schemes, realm)
+	}
+}
+
+func TestInspectXMLIgnoresCommentOnlyBody(t *testing.T) {
+	r := Result{Summary: map[string]any{}}
+	inspectXML(&r, []byte("<!-- comment only -->"))
+	if r.Kind == "xml" {
+		t.Fatalf("comment-only input classified as xml: %+v", r)
+	}
 }
 
 func TestAuthMaterialDetectsCredAns4(t *testing.T) {

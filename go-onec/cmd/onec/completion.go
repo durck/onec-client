@@ -28,7 +28,7 @@ func (c *flagCapture) captureFlags(f *flag.FlagSet) { c.set = f }
 func completionFlagSet(command []string) *flag.FlagSet {
 	capture := &flagCapture{}
 	args := append(append([]string(nil), command...), "--help")
-	if runCommand(args, io.Discard, capture) != nil {
+	if runCommand(args, capture, capture) != nil {
 		return nil
 	}
 	return capture.set
@@ -40,6 +40,9 @@ func completionCandidates(words []string, current string) []string {
 		"transport": {"windows", "anonymous"}, "upload": {"open-document", "extmd"}, "upload-mode": {"open-document", "extmd"},
 		"ntlm": {"password", "hash"}, "agent-auth": {"none", "default", "password"}, "cluster-auth": {"none", "default", "password"},
 		"transport-policy": {"plain", "native27-n", "native27-c"},
+		"mode":             {"shared", "paired", "matrix"}, "format": {"jsonl", "csv"}, "connection-mode": {"fresh", "reuse-refused"},
+		"setting": {"security-level", "recycle-lifetime", "recycle-expiration", "fault-tolerance", "load-balancing-mode", "kill-problem-processes", "kill-by-memory-with-dump"},
+		"methods": {"legacy", "v1", "v2", "v3"}, "verbose": {"true", "false"},
 	}
 	filter := func(options []string, prefix string) []string {
 		var found []string
@@ -62,7 +65,7 @@ func completionCandidates(words []string, current string) []string {
 		}
 	}
 	if len(words) == 0 {
-		if name, prefix, equal := strings.Cut(current, "="); equal && (name == "--output" || name == "--color") {
+		if name, prefix, equal := strings.Cut(current, "="); equal && (name == "--output" || name == "--color" || name == "--verbose") {
 			found := filter(values[strings.TrimPrefix(name, "--")], prefix)
 			for i := range found {
 				found[i] = name + "=" + found[i]
@@ -74,6 +77,9 @@ func completionCandidates(words []string, current string) []string {
 	if words[0] == "help" {
 		if len(words) == 1 {
 			return filter(commandTree[""], current)
+		}
+		if len(words) == 2 && words[1] == "completion" {
+			return nil
 		}
 		return filter(commandTree[strings.Join(words[1:], " ")], current)
 	}
@@ -96,8 +102,14 @@ func completionCandidates(words []string, current string) []string {
 	if option := f.Lookup("transport"); option != nil && option.DefValue == "auto" {
 		values["transport"] = []string{"auto", "windows", "anonymous"}
 	}
-	if command[0] == "checklist" {
+	if command[0] == "checklist" || command[0] == "login-batch" {
 		values["auth"] = []string{"legacy", "v1", "v2", "v3"}
+	}
+	if command[0] == "auth-check" {
+		values["auth"] = []string{"legacy"}
+	}
+	if command[0] == "inspect" {
+		values["format"] = []string{"human", "json"}
 	}
 	for i := 0; i < len(words); i++ {
 		if !strings.HasPrefix(words[i], "-") {

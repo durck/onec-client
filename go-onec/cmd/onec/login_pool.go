@@ -23,9 +23,10 @@ type batchStop string
 func (s batchStop) Error() string { return string(s) }
 
 type batchResult struct {
-	record *batchAttempt
-	done   bool // Completes a dispatched attempt, including cancellation before Dial.
-	opened bool
+	record  *batchAttempt
+	done    bool // Completes a dispatched attempt, including cancellation before Dial.
+	opened  bool
+	refused bool
 }
 
 // A worker owns its connection exclusively. Report writes belong to the
@@ -75,8 +76,16 @@ func batchWorker(ctx context.Context, cancel context.CancelCauseFunc, worker int
 		}
 		r.ConnectionID, r.ConnectionReused = connectionID, reused
 		proceed := false
+		refused := false
 		if dialErr != nil || client == nil {
-			r.Status = "connection_failed"
+			switch {
+			case errors.Is(dialErr, context.Canceled):
+				r.Status = "cancelled"
+			case errors.Is(dialErr, context.DeadlineExceeded):
+				r.Status = "timeout"
+			default:
+				r.Status = "connection_failed"
+			}
 		} else {
 			r.LoginAttempted = true
 			var loginErr error
@@ -91,6 +100,7 @@ func batchWorker(ctx context.Context, cancel context.CancelCauseFunc, worker int
 				loginErr = client.Login(attemptCtx, credentials)
 			}
 			r.Status, r.HTTPStatus, proceed = batchLoginStatus(loginErr)
+			refused = r.Status == "not_accepted"
 			r.LoginConfirmed = loginErr == nil && client.Stats().Authenticated
 			if loginErr == nil && !r.LoginConfirmed {
 				r.Status, proceed = "unconfirmed_login", false
@@ -112,7 +122,7 @@ func batchWorker(ctx context.Context, cancel context.CancelCauseFunc, worker int
 			}
 		}
 		r.DurationMS = time.Since(started).Milliseconds()
-		results <- batchResult{record: &r, done: true, opened: opened}
+		results <- batchResult{record: &r, done: true, opened: opened, refused: refused}
 	}
 }
 
@@ -217,7 +227,7 @@ func executeLoginPool(ctx context.Context, cfg onec.Config, method onec.AuthMeth
 				summary.Started++
 				if r.LoginConfirmed {
 					summary.Accepted++
-				} else if r.Status == "not_accepted" {
+				} else if r.Status == "not_accepted" || result.refused {
 					summary.NotAccepted++
 				} else if r.Status != "accepted" {
 					summary.Errors++

@@ -34,10 +34,10 @@ func runPortsWith(args []string, out, diagnostic io.Writer, probe portProber) er
 		return cliUsage(errors.New("use onec ports scan or onec ports check"))
 	}
 	f := flag.NewFlagSet("onec ports "+mode, flag.ContinueOnError)
-	f.SetOutput(diagnostic)
+	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintf(diagnostic, "Usage: onec ports %s [options]\nCheck TCP ports and identify supported 1C interfaces.\n", mode)
-		printFlagGroups(f, diagnostic)
+		fmt.Fprintf(out, "Usage: onec ports %s [options]\nCheck TCP ports and identify supported 1C interfaces.\n", mode)
+		printFlagGroups(f, out)
 	}
 	var cfg onec.PortProbeConfig
 	var proxy proxyOptions
@@ -65,16 +65,16 @@ func runPortsWith(args []string, out, diagnostic io.Writer, probe portProber) er
 		return err
 	}
 	if cfg.Timeout <= 0 || total <= 0 {
-		return errors.New("timeouts must be positive")
+		return cliUsage(errors.New("timeouts must be positive"))
 	}
 	if mode == "scan" {
 		var err error
 		cfg.Ports, err = parseProbePorts(ports)
 		if err != nil {
-			return err
+			return cliUsage(err)
 		}
 		if cfg.Concurrency < 1 {
-			return errors.New("concurrency must be in 1..16")
+			return cliUsage(errors.New("concurrency must be in 1..16"))
 		}
 	} else {
 		cfg.Ports = []int{port}
@@ -91,11 +91,14 @@ func runPortsWith(args []string, out, diagnostic io.Writer, probe portProber) er
 		localProcess = false
 	}
 	if err := onec.ValidatePortProbeConfig(cfg); err != nil {
-		return err
+		return cliUsage(err)
 	}
 	if !apply {
 		report := map[string]any{"mode": "preview", "operation": "ports " + mode, "host": cfg.Host, "ports": cfg.Ports, "concurrency": cfg.Concurrency, "role_checks": roles, "local_process": localProcess, "network_requests_sent": false}
 		proxy.report(report)
+		if jsonOutput {
+			return json.NewEncoder(out).Encode(report)
+		}
 		return writePreview(out, report)
 	}
 	signalCtx, stop := commandSignalContext()
@@ -197,7 +200,7 @@ func writePortTable(out io.Writer, report onec.PortProbeReport) error {
 		}
 		for _, check := range p.RoleChecks {
 			if check.Matched {
-				roles = append(roles, check.Role)
+				roles = append(roles, terminalText(check.Role))
 			}
 			if check.ContextOpened && (!check.ContextReleased || !check.Closed) {
 				details = append(details, "cleanup_unconfirmed")
@@ -207,7 +210,7 @@ func writePortTable(out io.Writer, report onec.PortProbeReport) error {
 			details = append(details, "roles_unconfirmed")
 		}
 		if p.Observation != "" {
-			details = append(details, p.Observation)
+			details = append(details, terminalText(p.Observation))
 		}
 		if len(roles) == 0 {
 			roles = append(roles, "unknown")

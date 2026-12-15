@@ -138,6 +138,10 @@ func (l *authLexer) next() (t authToken, ok bool) {
 				for p < len(s) && s[p] != '\r' && s[p] != '\n' {
 					switch s[p] {
 					case '\\':
+						if p+1 >= len(s) || s[p+1] == '\r' || s[p+1] == '\n' {
+							l.invalid = true
+							return t, false
+						}
 						p += 2
 						continue
 					case '[':
@@ -193,7 +197,8 @@ func (l *authLexer) next() (t authToken, ok bool) {
 			}
 			return authToken{kind: 'i', text: s[start:l.pos]}, true
 		}
-		if c == '+' && l.pos < len(s) && s[l.pos] == '=' {
+		if (c == '+' && l.pos < len(s) && (s[l.pos] == '=' || s[l.pos] == '+')) ||
+			(c == '-' && l.pos < len(s) && s[l.pos] == '-') {
 			l.pos++
 		}
 		return authToken{kind: 'p', text: s[start:l.pos]}, true
@@ -208,10 +213,10 @@ func (l *authLexer) regexAllowed() bool {
 	p := l.previous
 	if p.kind == 'i' {
 		switch p.text {
-		case "return", "throw", "case", "typeof", "void", "delete", "new", "in", "instanceof", "yield", "await":
+		case "return", "throw", "case", "typeof", "void", "delete", "new", "in", "instanceof", "yield", "await", "else", "do":
 			return true
 		}
 		return false
 	}
-	return p.kind != 's' && p.kind != 'x' && p.text != ")" && p.text != "]"
+	return p.kind != 's' && p.kind != 'x' && p.text != ")" && p.text != "]" && p.text != "++" && p.text != "--"
 }

@@ -18,10 +18,10 @@ func runInfobases(args []string, out, diagnostic io.Writer) error {
 
 func runInfobasesWith(args []string, out, diagnostic io.Writer, list infobaseLister) error {
 	f := flag.NewFlagSet("onec infobases", flag.ContinueOnError)
-	f.SetOutput(diagnostic)
+	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintln(diagnostic, "Usage: onec infobases --worker host:port [--transport anonymous|windows] [--execute]\nLists infobase names, IDs and descriptions through working-process administration; no infobase login.")
-		printFlagGroups(f, diagnostic)
+		fmt.Fprintln(out, "Usage: onec infobases --worker host:port [--transport anonymous|windows] [--execute]\nLists infobase names, IDs and descriptions through working-process administration; no infobase login.")
+		printFlagGroups(f, out)
 	}
 	var cfg onec.InfobaseListConfig
 	var proxy proxyOptions
@@ -38,7 +38,7 @@ func runInfobasesWith(args []string, out, diagnostic io.Writer, list infobaseLis
 		return err
 	}
 	if cfg.Timeout <= 0 {
-		return errors.New("timeout must be positive")
+		return cliUsage(errors.New("timeout must be positive"))
 	}
 	cfg.TransportPolicy = onec.TransportPolicy(transportPolicy)
 	var proxyErr error
@@ -47,7 +47,7 @@ func runInfobasesWith(args []string, out, diagnostic io.Writer, list infobaseLis
 		return cliUsage(proxyErr)
 	}
 	if err := onec.ValidateInfobaseListConfig(cfg); err != nil {
-		return err
+		return cliUsage(err)
 	}
 	if !apply {
 		report := map[string]any{"mode": "preview", "operation": "infobases", "worker": cfg.Worker, "transport": cfg.Transport, "network_requests_sent": false, "infobase_login": false}

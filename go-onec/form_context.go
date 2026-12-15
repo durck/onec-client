@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"onec/wire"
 	"reflect"
 	"strconv"
@@ -486,13 +487,16 @@ func (s *formContext) view() FormContextState {
 }
 
 func (c *Client) contextRequest(ctx context.Context, command string, payload any) (map[string]any, bool, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, false, err
+	}
 	body, err := json.Marshal(struct {
 		Root any `json:"root"`
 	}{payload})
 	if err != nil {
 		return nil, false, false, errors.New("cannot encode form context request")
 	}
-	n, err := c.nextSync()
+	n, err := c.peekSync()
 	if err != nil {
 		return nil, false, false, err
 	}
@@ -500,11 +504,13 @@ func (c *Client) contextRequest(ctx context.Context, command string, payload any
 	if err != nil {
 		return nil, false, false, err
 	}
+	c.lastSync = n
+	before := c.connection.sent
 	h, err := c.exchangeHTTP(ctx, pdu)
 	if err != nil {
-		return nil, false, true, errors.New("form context exchange failed")
+		return nil, false, c.connection.sent > before, fmt.Errorf("form context exchange failed: %w", err)
 	}
-	if h.Status != 200 && h.Status != 201 && h.Status != 204 {
+	if h.Status != 200 {
 		return nil, contextApplicationException(h), true, &StatusError{Operation: "form context", Status: h.Status}
 	}
 	doc, _, err := formSnapshotResponseJSON(h)

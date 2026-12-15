@@ -115,10 +115,34 @@ func newTransport(ctx context.Context, cfg Config) (*Client, error) {
 			port = "80"
 		}
 	}
-	address := net.JoinHostPort(ips[0].String(), port)
 	dialer := &net.Dialer{Timeout: min(timeout, 10*time.Second)}
+	var pinMu sync.Mutex
+	var pinned string
 	t := &http.Transport{DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-		return dialer.DialContext(ctx, network, address)
+		pinMu.Lock()
+		addr := pinned
+		pinMu.Unlock()
+		if addr != "" {
+			return dialer.DialContext(ctx, network, addr)
+		}
+		var lastErr error
+		for _, ip := range ips {
+			candidate := net.JoinHostPort(ip.String(), port)
+			conn, dialErr := dialer.DialContext(ctx, network, candidate)
+			if dialErr == nil {
+				pinMu.Lock()
+				if pinned == "" {
+					pinned = candidate
+				}
+				pinMu.Unlock()
+				return conn, nil
+			}
+			lastErr = dialErr
+			if ctx.Err() != nil {
+				break
+			}
+		}
+		return nil, lastErr
 	}, TLSClientConfig: &tls.Config{InsecureSkipVerify: cfg.Insecure}, TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: timeout, MaxResponseHeaderBytes: 64 << 10, MaxConnsPerHost: 1, MaxIdleConnsPerHost: 1}
 	jar, _ := cookiejar.New(&cookiejar.Options{PublicSuffixList: publicsuffix.List})
 	h := &http.Client{Transport: t, Jar: jar, Timeout: timeout, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
@@ -242,6 +266,9 @@ func (c *Client) captureSession(r response) error {
 }
 
 func (c *Client) Close() error {
+	if c == nil {
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {

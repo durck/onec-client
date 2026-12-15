@@ -93,4 +93,30 @@ func TestAcceptApplicationStateBoundaries(t *testing.T) {
 	if err != nil || res2.Authenticated || !res2.AuthenticationNotRequired || !res2.ApplicationReady || !c2.authenticated {
 		t.Fatalf("anonymous prelogin state mismatch: res=%+v auth=%v err=%v", res2, c2.authenticated, err)
 	}
+
+	var nilClient *Client
+	if err := nilClient.Close(); err != nil {
+		t.Fatalf("nil Client.Close failed: %v", err)
+	}
+}
+
+func TestAuthLexerRegexEdgeCases(t *testing.T) {
+	lex := &authLexer{source: "if (a) else /abc/g; x++ / y;"}
+	for {
+		if _, ok := lex.next(); !ok {
+			break
+		}
+	}
+	if lex.invalid {
+		t.Fatal("valid else-regex and postfix-increment division failed lexer")
+	}
+	bad := &authLexer{source: "return /abc\\\n/g;"}
+	for {
+		if _, ok := bad.next(); !ok {
+			break
+		}
+	}
+	if !bad.invalid {
+		t.Fatal("regex escaping newline was accepted")
+	}
 }

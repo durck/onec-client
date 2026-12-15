@@ -11,6 +11,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"sync"
 	"time"
 )
 
@@ -105,12 +106,38 @@ func Enumerate(parent context.Context, c Config) (Report, error) {
 			port = "443"
 		}
 	}
-	address := net.JoinHostPort(r.ResolvedIP, port)
 	dialer := &net.Dialer{Timeout: 10 * time.Second}
+	var pinMu sync.Mutex
+	var pinnedAddr, pinnedIP string
 	transport := &http.Transport{
 		// No environment proxy, OS authentication, client certificate or cookie jar.
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
-			return dialer.DialContext(ctx, network, address)
+			pinMu.Lock()
+			addr := pinnedAddr
+			pinMu.Unlock()
+			if addr != "" {
+				return dialer.DialContext(ctx, network, addr)
+			}
+			var lastErr error
+			for _, ip := range ips {
+				ipStr := ip.String()
+				candidate := net.JoinHostPort(ipStr, port)
+				conn, dialErr := dialer.DialContext(ctx, network, candidate)
+				if dialErr == nil {
+					pinMu.Lock()
+					if pinnedAddr == "" {
+						pinnedAddr = candidate
+						pinnedIP = ipStr
+					}
+					pinMu.Unlock()
+					return conn, nil
+				}
+				lastErr = dialErr
+				if ctx.Err() != nil {
+					break
+				}
+			}
+			return nil, lastErr
 		},
 		TLSClientConfig:     &tls.Config{InsecureSkipVerify: c.Insecure},
 		TLSHandshakeTimeout: 10 * time.Second, ResponseHeaderTimeout: 10 * time.Second,
@@ -118,7 +145,13 @@ func Enumerate(parent context.Context, c Config) (Report, error) {
 	}
 	defer transport.CloseIdleConnections()
 	client := &http.Client{Transport: transport, Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-	return execute(ctx, client, c, r, 250*time.Millisecond)
+	report, runErr := execute(ctx, client, c, r, 250*time.Millisecond)
+	pinMu.Lock()
+	if pinnedIP != "" {
+		report.ResolvedIP = pinnedIP
+	}
+	pinMu.Unlock()
+	return report, runErr
 }
 
 func execute(ctx context.Context, client *http.Client, c Config, r Report, gap time.Duration) (Report, error) {

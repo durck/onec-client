@@ -28,10 +28,11 @@ func TestAnonymousInvalidStateClosesWithoutNegotiating(t *testing.T) {
 		{"empty target", "", nil, false},
 		{"initial input", "fixture/server", []byte("private-token-marker"), false},
 		{"changed target", "fixture/changed", nil, true},
+		{"oversized target", string(make([]byte, 4097)), nil, false},
 		{"invalid challenge", "fixture/server", []byte("private-token-marker"), true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			c := &anonymousContext{started: tc.started, target: "fixture/server"}
+			c := &anonymousContext{context: context{started: tc.started, target: "fixture/server"}}
 			out, done, err := c.Step(tc.target, tc.input)
 			if err == nil || len(out) != 0 || done || !c.closed {
 				t.Fatal("invalid input did not fail closed")

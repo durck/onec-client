@@ -184,11 +184,14 @@ func (c *Client) jsonRequest(ctx context.Context, target string, payload any) (m
 // Only form metadata callers supply the narrow form dialect decoder.
 // Authentication and other application calls retain strict JSON parsing.
 func (c *Client) jsonRequestDecoded(ctx context.Context, target string, payload any, decode func(*wire.HTTP) (map[string]any, error)) (map[string]any, error) {
+	if e := ctx.Err(); e != nil {
+		return nil, e
+	}
 	body, e := json.Marshal(map[string]any{"root": payload})
 	if e != nil {
 		return nil, errors.New("cannot encode application payload")
 	}
-	n, e := c.nextSync()
+	n, e := c.peekSync()
 	if e != nil {
 		return nil, e
 	}
@@ -196,6 +199,7 @@ func (c *Client) jsonRequestDecoded(ctx context.Context, target string, payload 
 	if e != nil {
 		return nil, e
 	}
+	c.lastSync = n
 	h, e := c.exchangeHTTP(ctx, p)
 	if e != nil {
 		return nil, e
@@ -297,7 +301,7 @@ func encodeFormValue(arg Value) (any, error) {
 	switch arg.Type {
 	case StringType:
 		s, ok := arg.Value.(string)
-		if !ok || !utf8.ValidString(s) || utf8.RuneCountInString(s) > 65536 {
+		if !ok || !utf8.ValidString(s) || formUTF16Length(s) > MaxFormStringUnits {
 			return nil, errors.New("invalid string argument")
 		}
 		return s, nil

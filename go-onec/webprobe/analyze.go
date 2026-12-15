@@ -50,6 +50,7 @@ var basicRealmParam = regexp.MustCompile(`(?i)^realm="([^"\\]*)"`)
 func authentication(headers []string) ([]string, string) {
 	set := map[string]bool{}
 	realm := ""
+	currentScheme := ""
 	parseSegment := func(seg string) {
 		seg = strings.TrimSpace(seg)
 		if seg == "" {
@@ -62,9 +63,15 @@ func authentication(headers []string) ([]string, string) {
 		token := seg[:i]
 		rest := strings.TrimLeft(seg[i:], " \t")
 		if strings.HasPrefix(rest, "=") {
+			if currentScheme == "basic" && realm == "" {
+				if m := basicRealmParam.FindStringSubmatch(seg); len(m) > 1 {
+					realm = clean(m[1], 256)
+				}
+			}
 			return
 		}
 		scheme := strings.ToLower(token)
+		currentScheme = scheme
 		switch scheme {
 		case "basic", "digest", "negotiate", "ntlm", "bearer":
 			set[scheme] = true
@@ -76,6 +83,7 @@ func authentication(headers []string) ([]string, string) {
 		}
 	}
 	for _, h := range headers {
+		currentScheme = ""
 		inQuotes := false
 		escaped := false
 		start := 0
@@ -355,6 +363,9 @@ func inspectXML(x *Result, body []byte) {
 				count++
 			}
 		}
+	}
+	if root.Local == "" {
+		return
 	}
 	x.Kind = "xml"
 	switch {

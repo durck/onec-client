@@ -139,10 +139,10 @@ func runChecklist(args []string, out, diagnostic io.Writer) error {
 
 func runChecklistWith(args []string, out, diagnostic io.Writer, deps checklistDeps) error {
 	f := flag.NewFlagSet("onec checklist", flag.ContinueOnError)
-	f.SetOutput(diagnostic)
+	f.SetOutput(out)
 	f.Usage = func() {
-		fmt.Fprintln(diagnostic, "Usage: onec checklist [HOST | --target HOST | --targets-file PATH] [options]\nAudit empty administrative credentials and empty passwords for discovered infobase users.\nOnly the prelogin user selection list is available; coverage is partial.")
-		printFlagGroups(f, diagnostic)
+		fmt.Fprintln(out, "Usage: onec checklist [HOST | --target HOST | --targets-file PATH] [options]\nAudit empty administrative credentials and empty passwords for discovered infobase users.\nOnly the prelogin user selection list is available; coverage is partial.")
+		printFlagGroups(f, out)
 	}
 	var o checklistOptions
 	var proxy proxyOptions
@@ -170,7 +170,7 @@ func runChecklistWith(args []string, out, diagnostic io.Writer, deps checklistDe
 	if len(args) > 0 && !strings.HasPrefix(args[0], "-") && args[0] != "help" {
 		positional, args = args[0], args[1:]
 	}
-	if len(args) > 0 && args[0] == "help" {
+	if positional == "" && len(args) > 0 && args[0] == "help" {
 		args = []string{"--help"}
 	}
 	if help, err := parseCommandFlags(f, args); help || err != nil {

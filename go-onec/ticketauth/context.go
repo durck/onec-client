@@ -117,7 +117,7 @@ func (c *Context) Name() (string, error) {
 
 // Mechanism reports a cryptographically established context, not a proposed mechanism.
 func (c *Context) Mechanism() (string, error) {
-	if c.state != 2 {
+	if c == nil || c.state != 2 {
 		return "", errors.New("Kerberos context is not established")
 	}
 	return "Kerberos", nil

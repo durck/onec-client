@@ -46,7 +46,7 @@ func runEPF(args []string, out, diagnostic io.Writer) error {
 	if command != "methods" && command != "run" && command != "modules" {
 		return cliUsage(errors.New("unknown epf command; use onec epf --help"))
 	}
-	flags, common := newCommandFlags("onec epf "+command, diagnostic)
+	flags, common := newCommandFlags("onec epf "+command, out)
 	options := addEPFFlags(flags, command)
 	flags.BoolVar(&options.confirmOpen, "confirm-open", false, "explicitly accept this EPF's opening warning once; the platform may retain this decision")
 	if help, err := parseCommandFlags(flags, args[1:]); help || err != nil {
@@ -58,7 +58,7 @@ func runEPF(args []string, out, diagnostic io.Writer) error {
 	}
 	formOptions, arguments, err := options.validate(command)
 	if err != nil {
-		return err
+		return cliUsage(err)
 	}
 	if !common.apply {
 		preview := common.preview(command, cfg)
@@ -117,13 +117,13 @@ func addEPFFlags(f *flag.FlagSet, command string) *epfOptions {
 
 func (o *epfOptions) validate(command string) (onec.FormOptions, []onec.Value, error) {
 	if o.upload != "open-document" && o.upload != "extmd" {
-		return onec.FormOptions{}, nil, errors.New("--upload must be open-document or extmd")
+		return onec.FormOptions{}, nil, errors.New("--upload-mode must be open-document or extmd")
 	}
 	if command == "run" && (o.path == "" || o.method == "") {
-		return onec.FormOptions{}, nil, errors.New("epf run requires --epf and --method")
+		return onec.FormOptions{}, nil, errors.New("epf run requires --file and --method")
 	}
 	if (command == "methods" || command == "modules") && o.path == "" {
-		return onec.FormOptions{}, nil, errors.New("EPF inspection requires --epf")
+		return onec.FormOptions{}, nil, errors.New("EPF inspection requires --file")
 	}
 	options, arguments, err := parseFormInputs(o.form, o.parameters, o.arguments)
 	if err != nil {

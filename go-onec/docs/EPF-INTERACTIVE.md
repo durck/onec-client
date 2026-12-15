@@ -18,7 +18,7 @@ From the module directory:
 ```
 
 Open the loopback URL printed on stderr. Edit **Text**, select **ProcessText**,
-and click **Выполнить один раз**. The returned value and **Server result** become
+and click **Вызвать функцию**. The returned value and **Server result** become
 `server:<text>`; **Completed calls** increments. The original form button stays
 disabled: the workbench's separate function panel performs the call.
 

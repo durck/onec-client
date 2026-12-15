@@ -10,6 +10,7 @@ import (
 	"net/url"
 	"onec/secpswd"
 	"regexp"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -217,7 +218,9 @@ func (c *Client) Login(ctx context.Context, credentials Credentials) (result Log
 			return result, e
 		}
 		if raw, ok := obj["cred"]; ok {
-			if _, both := obj["response"]; both {
+			_, hasResp := obj["response"]
+			_, hasExc := obj["exception"]
+			if hasResp || hasExc {
 				clear(r.body)
 				return result, &Error{Operation: "login", Kind: "ambiguous_credential_response"}
 			}
@@ -350,14 +353,19 @@ func decodeServerException(data []byte, depth int) (*serverException, error) {
 	if err := json.Unmarshal(data, &fields); err != nil {
 		return nil, err
 	}
+	keys := make([]string, 0, len(fields))
+	for k := range fields {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
 	var out serverException
 	pick := func(name string) (json.RawMessage, bool) {
 		if raw, ok := fields[name]; ok {
 			return raw, true
 		}
-		for k, raw := range fields {
+		for _, k := range keys {
 			if strings.EqualFold(k, name) {
-				return raw, true
+				return fields[k], true
 			}
 		}
 		return nil, false
@@ -447,6 +455,8 @@ func (c *Client) loginError(r response) error {
 			e.Kind = "second_factor_required"
 		case ex.Factor == 3:
 			e.Kind = "external_second_factor_required"
+		case ex.Factor != 0:
+			e.Kind = "second_factor_required"
 		}
 	}
 	return e

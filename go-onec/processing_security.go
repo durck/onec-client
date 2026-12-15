@@ -99,6 +99,9 @@ func (c *Client) ConfirmProcessingSecurity(ctx context.Context, challenge *Proce
 	if err != nil {
 		return errors.New("cannot encode processing security confirmation")
 	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	pdu, err := c.pdu("POST", "/e1cib/opersec/insert", body,
 		"application/json; charset=utf-8", "application/json", c.session.raw, 0)
 	if err != nil {

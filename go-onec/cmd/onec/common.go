@@ -224,13 +224,15 @@ func (o *commandOptions) credentials(cfg onec.Config, diagnostic io.Writer) (one
 	if username == "" {
 		var names []string
 		if o.auth == "legacy" {
-			listCtx, cancel := context.WithTimeout(context.Background(), o.timeout)
+			signalCtx, stop := commandSignalContext()
+			listCtx, cancel := context.WithTimeout(signalCtx, o.timeout)
 			client, err := onec.Dial(listCtx, cfg)
 			if err == nil {
 				names, err = client.Users(listCtx)
 				err = errors.Join(err, client.Close())
 			}
 			cancel()
+			stop()
 			if err != nil {
 				fmt.Fprintln(diagnostic, "User selection list unavailable; enter a username manually.")
 			} else {
@@ -269,6 +271,10 @@ func (o *commandOptions) credentials(cfg onec.Config, diagnostic io.Writer) (one
 		if err != nil {
 			clear(password)
 			return onec.Credentials{}, errors.New("could not read hidden password")
+		}
+		if len(password) > 4096 {
+			clear(password)
+			return onec.Credentials{}, errors.New("password exceeds 4096-byte limit")
 		}
 		credentials.Password = string(password)
 		clear(password)

@@ -179,18 +179,25 @@ func (c *Client) usable() error {
 	if !c.connection.sync {
 		return errors.New("client connection is not synchronized")
 	}
+	if c.inner != nil && !c.httpComplete {
+		return errors.New("failed HTTP security negotiation cannot be restarted; close this client")
+	}
 	return nil
 }
 func (c *Client) sendHTTP(ctx context.Context, pdu, token []byte, security bool) (wire.HTTPReply, error) {
-	n, e := c.connection.next()
-	if e != nil {
+	if e := ctx.Err(); e != nil {
 		return wire.HTTPReply{}, e
 	}
-	p, e := wire.HTTPRequest(c.connection.target, n, pdu, token, security, c.httpStarted)
+	if c.connection.counter == ^uint32(0) {
+		return wire.HTTPReply{}, errors.New("RPC sequence exhausted")
+	}
+	nextCounter := c.connection.counter + 1
+	p, e := wire.HTTPRequest(c.connection.target, nextCounter, pdu, token, security, c.httpStarted)
 	if e != nil {
 		return wire.HTTPReply{}, e
 	}
 	defer clear(p)
+	c.connection.counter = nextCounter
 	c.httpStarted = true
 	r, e := c.connection.exchange(ctx, p)
 	if e != nil {
@@ -290,6 +297,7 @@ func (c *Client) completeHTTP(ctx context.Context, pdu []byte, r wire.HTTPReply)
 			}
 		}
 		if !c.httpComplete {
+			clear(input)
 			return nil, errors.New("HTTP security round limit")
 		}
 	}
@@ -463,17 +471,48 @@ func (c *Client) login(ctx context.Context, credentials Credentials, retry bool)
 	if credentials.Method == WindowsAuth && (credentials.Username != "" || credentials.Password != "") {
 		return errors.New("Windows authentication cannot submit an infobase username or password")
 	}
+	if e := ctx.Err(); e != nil {
+		return e
+	}
+	var legacyField string
+	var secureCodec *secpswd.Client
+	var secureInitial string
+	switch credentials.Method {
+	case LegacyAuth:
+		var e error
+		legacyField, e = LegacyCredentialField(credentials.Username, credentials.Password)
+		if e != nil {
+			return e
+		}
+	case PasswordV1, PasswordV2, PasswordV3:
+		version := secpswd.V1
+		if credentials.Method == PasswordV2 {
+			version = secpswd.V2
+		} else if credentials.Method == PasswordV3 {
+			version = secpswd.V3
+		}
+		var e error
+		secureCodec, e = secpswd.NewClient(version, nil)
+		if e != nil {
+			return e
+		}
+		defer secureCodec.Close()
+		secureInitial, e = secureCodec.Start(credentials.Username, credentials.Password)
+		if e != nil {
+			return e
+		}
+	}
 	c.attempted = true
 	c.retryableLogin = false
 	c.stats.AuthenticationMethod = credentials.Method
 	var e error
 	switch credentials.Method {
 	case WindowsAuth:
-		e = c.simpleLogin(ctx, credentials)
+		e = c.simpleLogin(ctx, credentials, "")
 	case LegacyAuth:
-		e = c.simpleLogin(ctx, credentials)
+		e = c.simpleLogin(ctx, credentials, legacyField)
 	default:
-		e = c.secureLogin(ctx, credentials)
+		e = c.secureLoginWithInitial(ctx, secureCodec, secureInitial)
 	}
 	if e != nil {
 		return e
@@ -482,16 +521,8 @@ func (c *Client) login(ctx context.Context, credentials Credentials, retry bool)
 	c.stats.Authenticated = true
 	return nil
 }
-func (c *Client) simpleLogin(ctx context.Context, credentials Credentials) error {
+func (c *Client) simpleLogin(ctx context.Context, credentials Credentials, field string) error {
 	passwordMode := credentials.Method == LegacyAuth
-	var field string
-	var e error
-	if passwordMode {
-		field, e = LegacyCredentialField(credentials.Username, credentials.Password)
-		if e != nil {
-			return e
-		}
-	}
 	h, e := c.preliminaryLogin(ctx, passwordMode)
 	if e != nil {
 		return e
@@ -549,11 +580,15 @@ func (c *Client) secureLogin(ctx context.Context, credentials Credentials) error
 // The wire exchange is separate from codec construction so it can be verified
 // against the same deterministic fixtures as the credential state machine.
 func (c *Client) secureLoginWithCodec(ctx context.Context, credentials Credentials, codec *secpswd.Client) error {
-	version := codec.Version()
 	outgoing, e := codec.Start(credentials.Username, credentials.Password)
 	if e != nil {
 		return e
 	}
+	return c.secureLoginWithInitial(ctx, codec, outgoing)
+}
+
+func (c *Client) secureLoginWithInitial(ctx context.Context, codec *secpswd.Client, outgoing string) error {
+	version := codec.Version()
 	var sid *wire.UUID
 	rounds := 2
 	if version == secpswd.V3 {
@@ -644,12 +679,19 @@ func hasAny(m map[string]any, keys ...string) bool {
 	}
 	return false
 }
-func (c *Client) nextSync() (uint32, error) {
+func (c *Client) peekSync() (uint32, error) {
 	if c.lastSync >= 0x7fffffff {
 		return 0, errors.New("application sequence exhausted")
 	}
-	c.lastSync++
-	return c.lastSync, nil
+	return c.lastSync + 1, nil
+}
+func (c *Client) nextSync() (uint32, error) {
+	n, err := c.peekSync()
+	if err != nil {
+		return 0, err
+	}
+	c.lastSync = n
+	return n, nil
 }
 func (c *Client) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

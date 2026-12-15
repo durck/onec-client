@@ -149,7 +149,11 @@ func wizardWith(input io.Reader, out, diagnostic io.Writer, invoke func([]string
 		fmt.Fprintln(diagnostic, "\n  3 / Review\n\n  Reusable command:")
 		fmt.Fprintln(diagnostic, "  "+wizardCommand(append(append([]string(nil), args...), "--execute"), runtime.GOOS))
 		fmt.Fprintln(diagnostic, "\n  Offline preview:")
-		if err = invoke(args, out, diagnostic); err != nil {
+		previewOut := out
+		if wantsJSON(out) {
+			previewOut = diagnostic
+		}
+		if err = invoke(args, previewOut, diagnostic); err != nil {
 			printCommandError(diagnostic, err)
 			fmt.Fprintln(diagnostic, "  Select the task again to correct its parameters.")
 			continue
@@ -208,19 +212,25 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 			defaultMethod = 2
 			fmt.Fprintln(p.output, "  Login: 2 - infobase username/password (current Windows identity is unavailable)")
 		}
-		auth, err := p.choice("Login method", 2, defaultMethod)
-		if err != nil {
-			return nil, err
-		}
-		if auth == 0 {
-			return nil, errWizardCancel
-		}
-		if auth == 1 && runtime.GOOS != "windows" {
-			return nil, cliUsage(errors.New("current Windows identity is unavailable; choose infobase password login"))
+		var auth int
+		for {
+			var err error
+			auth, err = p.choice("Login method", 2, defaultMethod)
+			if err != nil {
+				return nil, err
+			}
+			if auth == 0 {
+				return nil, errWizardCancel
+			}
+			if auth == 1 && runtime.GOOS != "windows" {
+				fmt.Fprintln(p.output, "  Current Windows identity is unavailable; choose 2 for infobase password login.")
+				continue
+			}
+			break
 		}
 		if auth == 2 {
 			args = append(args, "--auth", "legacy")
-			if err = ask("--user", "Infobase username", "", true); err != nil {
+			if err := ask("--user", "Infobase username", "", true); err != nil {
 				return nil, err
 			}
 		} else {
@@ -294,19 +304,24 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 		}
 	}
 	if action.command[0] != "web" {
-		value, err := p.line("SOCKS5 proxy URL (Enter for direct)", "", false)
-		if err != nil {
-			return nil, err
-		}
-		if value != "" {
+		for {
+			value, err := p.line("SOCKS5 proxy URL (Enter for direct)", "", false)
+			if err != nil {
+				return nil, err
+			}
+			if value == "" {
+				break
+			}
 			// Validate before printing a reusable command: credentials are forbidden in URLs.
 			if _, err = (proxyOptions{address: value}).dialer(); err != nil {
-				return nil, cliUsage(err)
+				fmt.Fprintln(p.output, "  "+err.Error())
+				continue
 			}
 			args = append(args, "--proxy", value)
 			if err = ask("--proxy-auth-env", "Proxy credential environment variable (optional)", "", false); err != nil {
 				return nil, err
 			}
+			break
 		}
 	}
 	return args, nil
@@ -314,9 +329,13 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 
 func wizardCommand(args []string, platform string) string {
 	words := []string{"onec"}
+	safeChars := "-_=.:/"
+	if platform == "windows" {
+		safeChars += `\`
+	}
 	for _, arg := range args {
 		if arg != "" && !strings.ContainsFunc(arg, func(r rune) bool {
-			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune("-_=.:/\\", r)
+			return !unicode.IsLetter(r) && !unicode.IsDigit(r) && !strings.ContainsRune(safeChars, r)
 		}) {
 			words = append(words, arg)
 			continue

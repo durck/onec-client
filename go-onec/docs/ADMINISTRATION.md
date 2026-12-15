@@ -93,10 +93,10 @@ change OS accounts, services, licenses, or platform installations.
 ## Transport and two authentication scopes
 
 Transport defaults to `windows` on Windows and `anonymous` on Linux.
-`--transport windows` uses the current Windows security context;
-`--transport anonymous` selects a null-session exchange without account credentials. Neither
-mode falls back to the other. These built-in transports require Windows SSPI;
-successful transport authentication does not establish administrative authority.
+`--transport windows` uses the current Windows security context via Windows SSPI;
+`--transport anonymous` selects a null-session exchange without account credentials
+(via Windows SSPI on Windows and pure Go on Linux). Neither mode falls back to the
+other; successful transport authentication does not establish administrative authority.
 
 Agent credentials and cluster credentials have independent options:
 
@@ -162,7 +162,7 @@ Optional session statistics and license fields are structurally validated and
 omitted. One older session-statistics representation has unresolved list
 boundaries and is explicitly rejected. Such a response fails the operation and
 prevents termination; it is never reported as an empty session list.
-The legacy12-field cluster projection has `settings_available=false`; its
+The legacy 12-field cluster projection has `settings_available=false`; its
 default numeric settings are not observations. Validated legacy recycling fields
 are retained privately for preserving grouped writes. Unknown newer session or
 license extensions also fail explicitly.
@@ -203,8 +203,10 @@ deadline, including after cancellation. Ctrl+C cancels the operation.
 In the library, `AdminConfig.Timeout` bounds each exchange; supply a context
 deadline to `RunAdmin` or `DialAdmin` to bound the whole operation.
 
-Apply output is JSON with `mode`, `operation`, `agent`, authentication modes,
-explicit target fields, `success`, `data`, and `stats`. `success` is false when
+Apply output renders readable text on interactive terminals (`--output auto`)
+and emits JSON when piped or with `--output json`, with `mode`, `operation`,
+`agent`, authentication modes, explicit target fields, `success`, `data`, and
+`stats`. `success` is false when
 either the operation or cleanup fails. Partial `data` is preserved on cleanup
 failure, and the command exits unsuccessfully. Use the separate mutation and
 cleanup statistics to distinguish execution confirmation from release of the
@@ -217,23 +219,23 @@ they do not provide a completed administrative-context snapshot.
 
 `--client-version` accepts a syntactically valid advertised build. It does not
 select the administration decoder or identify the remote binary. The actual
-interface query selects known method-count profiles68/79/80/89/96; strict
+interface query selects known method-count profiles 68/79/80/89/96; strict
 collection layouts must agree with that profile. Stats report
 `advertised_client_version` and `interface_methods` separately.
 
 | Interface profile | Inspected client sources | Contract and limits |
 | --- | --- | --- |
-| 68 | 8.3.12.1529 |12-field cluster; eight-argument recycling preserves legacy memory/duration/error fields. No memory-dump flag. Termination uses three UUIDs and rejects a nonempty message. Working-server layout remains unconfirmed. |
-| 79 | 8.3.17.1549,18.1208,19.1522 |10-field cluster; six-argument recycling and four-argument termination.19 has a working-server trailing string; full optional session acceptance remains separately limited. |
-| 80 | 8.3.22.1709 |10-field cluster and later working-server trailing fields; unchanged selected management signatures. |
-| 89 | 8.3.27.1859,27.2130 |15-field cluster. Recycling's second argument is a schedule string, preserved for partial settings; numeric `recycle-lifetime` is unavailable. |
-| 96 | 8.3.27.2342 |Selected static signatures match the newer schedule profile; native-consumer synthetic bootstrap remains unresolved, so full runtime compatibility is not established. |
+| 68 | 8.3.12.1529 | 12-field cluster; eight-argument recycling preserves legacy memory/duration/error fields. No memory-dump flag. Termination uses three UUIDs and rejects a nonempty message. Working-server layout remains unconfirmed. |
+| 79 | 8.3.17.1549, 18.1208, 19.1522 | 10-field cluster; six-argument recycling and four-argument termination. 19 has a working-server trailing string; full optional session acceptance remains separately limited. |
+| 80 | 8.3.22.1709 | 10-field cluster and later working-server trailing fields; unchanged selected management signatures. |
+| 89 | 8.3.27.1859, 27.2130 | 15-field cluster. Recycling's second argument is a schedule string, preserved for partial settings; numeric `recycle-lifetime` is unavailable. |
+| 96 | 8.3.27.2342 | Selected static signatures match the newer schedule profile; native-consumer synthetic bootstrap remains unresolved, so full runtime compatibility is not established. |
 
 Unknown profiles/layouts are rejected. The IID and method IDs alone are not
 compatibility proof: argument types changed even where arity stayed constant.
 All mutation targets and any required fresh session route remain validated;
 unsupported operations are rejected before a management write. Optional session
-statistics/license formats are not all covered, especially newer27 extensions.
+statistics/license formats are not all covered, especially newer 27 extensions.
 See [the complete module matrix](COMPATIBILITY.md).
 
 Live administrative reads are bounded to **8.3.18.1208**. Settings changes and

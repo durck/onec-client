@@ -78,6 +78,9 @@ func ParseHTTP(p []byte, boundedEmpty bool) (*HTTP, error) {
 		return nil, errors.New("transfer encoding is outside the observed subset")
 	}
 	lens := h.Header("content-length")
+	if len(lens) == 0 && h.Status == 204 && len(body) == 0 {
+		return h, nil
+	}
 	if len(lens) != 1 || len(lens[0]) == 0 || len(lens[0]) > 20 {
 		return nil, bad
 	}

@@ -88,7 +88,7 @@ func (o proxyOptions) dialer() (proxyDialFunc, error) {
 				}
 				auth = &proxy.Auth{User: user, Password: password}
 			}
-			d, err := proxy.SOCKS5("tcp", net.JoinHostPort(host, port), auth, &net.Dialer{Timeout: 10 * time.Second})
+			d, err := proxy.SOCKS5("tcp", net.JoinHostPort(host, port), auth, &net.Dialer{})
 			if err != nil {
 				setupErr = errors.New("cannot initialize SOCKS5 transport")
 				return
@@ -102,8 +102,12 @@ func (o proxyOptions) dialer() (proxyDialFunc, error) {
 		if setupErr != nil {
 			return nil, setupErr
 		}
-		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
-		defer cancel()
+		attempt := ctx
+		var cancel context.CancelFunc
+		if _, hasDeadline := ctx.Deadline(); !hasDeadline {
+			attempt, cancel = context.WithTimeout(ctx, 10*time.Second)
+			defer cancel()
+		}
 		conn, err := dialer.DialContext(attempt, network, address)
 		if err != nil {
 			if attempt.Err() != nil {

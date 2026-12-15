@@ -184,8 +184,8 @@ func isHTTPRequest(top []any) bool {
 	if !ok || len(file) < 2 || !wire.IsString(file[0], "#") || !wire.IsGUID(file[1], wire.HTTPType) {
 		return false
 	}
-	_, code := inspectFile(file)
-	return code == ""
+	f, code := inspectFile(file)
+	return code == "" && f.HTTP != nil && f.HTTP.Direction == "request"
 }
 
 func isHTTPReplyCandidate(top []any) bool {

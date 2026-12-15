@@ -90,7 +90,7 @@ These checks establish an experimental implementation boundary, not full native
 | Web inventory | Fixed routes/parsers and served `sysver`; unavailable endpoints remain inconclusive |
 | Web auto login | Loader's legacy credential construction or parsed `credAns4`/`credAns6`; unknown/mixed contracts stop before credentials |
 | Explicit web login / Basic | Strict password proof/application validation or separate supported Basic service-description routes |
-| Traffic inspector / BSL images | Known framing/atom/HTTP formats, image schema 1 and supported opcodes; unknown formats fail explicitly |
+| Traffic inspector | Known framing/atom/HTTP formats; unknown formats fail explicitly |
 
 Native connections use IPv4 and ASCII host/infobase names, one worker context
 per client, serialized operations and bounded responses/value types. There is

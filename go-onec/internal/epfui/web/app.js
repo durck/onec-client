@@ -1,6 +1,6 @@
 'use strict';
 const $ = id => document.getElementById(id);
-let busy = false, closing = false, uncertain = false, contextState = null, methodCount = 0;
+let busy = false, closing = false, uncertain = false, contextState = null, methodCount = 0, serverMethodCount = 0;
 const pendingEdits = new Map(), fieldInputs = new Map();
 const methodInfo = new Map(), argumentRows = [];
 let nextInputID = 0;
@@ -17,13 +17,24 @@ const descriptions = {
 };
 const errorDescriptions = {
   'Invalid scalar function arguments.':'Аргументы не соответствуют поддерживаемым типам. Вызов не отправлен.',
+  'Invalid function arguments or argument count.':'Некорректные аргументы или их количество. Вызов не отправлен.',
   'Invalid value for the field type.':'Значение поля не соответствует его типу. Вызов не отправлен.',
   'A call is already running.':'Другой вызов ещё выполняется. Дождитесь его завершения.',
+  'A call is already running. It was not queued.':'Другой вызов ещё выполняется и не поставлен в очередь. Дождитесь его завершения.',
   'Session is closing.':'Сеанс завершается.',
+  'Only listed exported no-context functions can be called.':'Доступны только перечисленные экспортные внеконтекстные функции.',
+  'Only listed exported context functions are available in interactive mode.':'Доступны только перечисленные экспортные функции с контекстом формы.',
+  'Form state is unavailable. Close this session and start a new one.':'Состояние формы недоступно. Завершите сеанс и начните новый.',
+  'Too many field changes.':'Слишком много изменённых полей (максимум 32). Вызов не отправлен.',
+  'Invalid, read-only or duplicate field change. No call was sent.':'Недопустимое, доступное только для чтения или дублирующееся изменение поля. Вызов не отправлен.',
+  'Request body must be a single JSON object.':'Тело запроса должно быть одним JSON-объектом.',
   'The call failed or its outcome is unconfirmed. It was not retried.':'Вызов завершился ошибкой или его результат не подтверждён. Автоматического повтора не было.',
   'The server reported an error. Form state was synchronized; the method was not retried.':'Сервер сообщил об ошибке. Состояние формы восстановлено с сервера. Метод повторно не запускался.',
   'The input was rejected before the call was sent.':'Данные не прошли проверку. Серверный метод не вызывался.',
   'The call outcome or form state is unconfirmed. Do not repeat the call; close this session.':'Результат вызова или состояние формы не подтверждены. Повтор отключён; завершите сеанс.',
+  'The result cannot be displayed. Do not repeat the call; close this session.':'Результат слишком велик для отображения. Не повторяйте вызов; завершите сеанс.',
+  'The server confirmed execution, but the result cannot be displayed. Do not repeat the call just to recover its result.':'Сервер подтвердил выполнение, но результат невозможно отобразить. Не повторяйте вызов ради его получения.',
+  'The server confirmed execution, but the result cannot be displayed. Close this session; do not repeat the call.':'Сервер подтвердил выполнение, но результат невозможно отобразить. Завершите сеанс и не повторяйте вызов.',
   'The form changed in another request. Reload before editing again; this call was not sent.':'Форма изменилась в другом запросе. Загружена актуальная версия; этот вызов не отправлялся.'
 };
 const description = text => descriptions[text] || text;
@@ -105,7 +116,12 @@ function addArgument(type = 'string', value = '') {
 }
 function updateMethodNote() {
   const method = methodInfo.get($('method').value);
-  $('method-note').textContent = method ? 'Параметров по описанию формы: ' + method.parameter_count + '. Значения задаются явно.' : 'В этой форме нет доступных серверных функций для выбранного режима.';
+  if (!method) {
+    $('method-note').textContent = 'В этой форме нет доступных серверных функций для выбранного режима.';
+    return;
+  }
+  const suffix = contextState && method.context === 'no-context' ? ' Внеконтекстная функция: изменённые поля формы не отправляются.' : '';
+  $('method-note').textContent = 'Параметров по описанию формы: ' + method.parameter_count + '. Значения задаются явно.' + suffix;
 }
 function updateControls() {
   const locked = busy || closing || uncertain || !!(contextState && !contextState.usable);
@@ -116,7 +132,7 @@ function updateControls() {
   for (const input of $('argument-controls').querySelectorAll('input, select, textarea, button')) input.disabled = locked || !methodCount;
   $('add-argument').disabled = locked || !methodCount || argumentRows.length >= 32;
   for (const inputs of fieldInputs.values()) for (const input of inputs) {
-    input.readOnly = locked || !contextState?.usable;
+    input.readOnly = locked || !contextState?.usable || !serverMethodCount;
     if (input.type === 'checkbox') input.disabled = input.readOnly;
   }
 }
@@ -182,10 +198,11 @@ async function init() {
     renderSnapshot(model.snapshot);
     $('method').replaceChildren();
     $('method-total').textContent = (model.methods || []).length;
+    methodCount = 0; serverMethodCount = 0; methodInfo.clear();
     for (const method of model.methods || []) {
-      const available = method.exported && method.context === (contextState ? 'server' : 'no-context') && method.kind === 'function';
-      const row = node('div',undefined,'method-row'); row.append(node('code',method.name)); row.append(node('span',available ? 'аргументов: '+method.parameter_count : method.context+' / '+method.kind,available ? 'available' : 'hint')); $('methods').append(row);
-      if (available) { const option = node('option',method.name); option.value=method.name; $('method').append(option); methodInfo.set(method.name, method); methodCount++; }
+      const available = method.exported && method.kind === 'function' && (method.context === 'no-context' || (!!contextState && method.context === 'server'));
+      const row = node('div',undefined,'method-row'); row.append(node('code',method.name)); row.append(node('span',available ? 'аргументов: '+method.parameter_count + (contextState && method.context === 'no-context' ? ' · вне контекста' : '') : method.context+' / '+method.kind,available ? 'available' : 'hint')); $('methods').append(row);
+      if (available) { const option = node('option',method.name); option.value=method.name; $('method').append(option); methodInfo.set(method.name, method); methodCount++; if (method.context === 'server') serverMethodCount++; }
     }
     if (!methodCount) $('method').append(node('option', 'Нет доступных функций'));
     updateControls();
@@ -222,7 +239,8 @@ $('call').addEventListener('click',async()=>{
     args = $('argument-mode').value === 'json' ? JSON.parse($('arguments').value) : fieldArguments();
     decodeArgumentDraft(args);
   } catch (error) { setResult('Проверьте аргументы: ' + error.message, 'Не отправлено', 'error'); return; }
-  if (contextState) {
+  const selected = methodInfo.get($('method').value);
+  if (contextState && selected?.context === 'server') {
     body = {method:$('method').value,revision:contextState.revision,arguments:args,changes:Array.from(pendingEdits,([name,value])=>({name,value}))}; path='api/context-call';
   } else {
     body={method:$('method').value,arguments:args}; path='api/call';

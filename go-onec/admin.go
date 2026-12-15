@@ -271,6 +271,9 @@ func (c *AdminClient) Stats() AdminStats {
 }
 
 func (c *AdminClient) Close() error {
+	if c == nil {
+		return nil
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.closed {

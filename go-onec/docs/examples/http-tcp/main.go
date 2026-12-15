@@ -110,22 +110,31 @@ func main() {
 	boundaryRows := []map[string]any{}
 	expectedLengths := map[int]string{16383: "[16383]", 16384: "[16384 0]", 16385: "[16384 1]", 32768: "[16384 16384 0]"}
 	for _, total := range []int{16383, 16384, 16385, 32768} {
-		prefix := []byte("POST /e1cib/login HTTP/1.1\r\nContent-Length: 00000\r\n\r\n")
+		prefix := []byte("HTTP/1.1 200 OK\r\nContent-Length: 00000\r\n\r\n")
 		count := total - len(prefix)
-		boundaryPDU := append([]byte(fmt.Sprintf("POST /e1cib/login HTTP/1.1\r\nContent-Length: %05d\r\n\r\n", count)), bytes.Repeat([]byte{'x'}, count)...)
+		boundaryPDU := append([]byte(fmt.Sprintf("HTTP/1.1 200 OK\r\nContent-Length: %05d\r\n\r\n", count)), bytes.Repeat([]byte{'x'}, count)...)
 		check(len(boundaryPDU) == total, "boundary PDU size")
-		_, err := wire.ParseHTTP(boundaryPDU, false)
+		_, err := wire.ParseHTTP(boundaryPDU, true)
 		must(err)
 		f, err := wire.HTTPFile(boundaryPDU)
 		must(err)
-		parts := f[6].([]any)
-		lengths := []int{}
-		for _, part := range parts {
-			lengths = append(lengths, len(part.([]byte)))
-		}
-		check(fmt.Sprint(lengths) == expectedLengths[total], "boundary chunk lengths")
 		boundaryRPC, err := wire.Pack([]any{1, uint32(1007), 1, f, 3, 0, 2, wire.SecurityBlob(nil), 2, []any{"B", 1}, 0})
 		must(err)
+		boundaryTree, err := wire.DecodeTree(boundaryRPC)
+		must(err)
+		boundaryRoot, ok := wire.List(boundaryTree[0], 11)
+		check(ok, "unexpected boundary reply tree")
+		boundaryFile, ok := wire.List(boundaryRoot[3], 7)
+		check(ok, "missing boundary native file")
+		parts, ok := wire.List(boundaryFile[6], -1)
+		check(ok, "missing boundary chunk list")
+		lengths := []int{}
+		for _, part := range parts {
+			b, err := wire.Bytes(part)
+			must(err)
+			lengths = append(lengths, len(b))
+		}
+		check(fmt.Sprint(lengths) == expectedLengths[total], "boundary chunk lengths")
 		boundaryReply, err := wire.ParseHTTPReply(append(boundaryRPC, 0x83))
 		must(err)
 		check(bytes.Equal(boundaryReply.PDU, boundaryPDU), "boundary native-file extraction")
