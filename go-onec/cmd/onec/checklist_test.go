@@ -17,11 +17,12 @@ import (
 )
 
 func TestChecklistTargets(t *testing.T) {
-	got, err := readChecklistTargets(strings.NewReader("\ufeff# hosts\r\n192.0.2.1\r\nExample.test\nexample.test.\n\n"))
-	if err != nil || strings.Join(got, ",") != "192.0.2.1,example.test" {
+	got, err := readChecklistTargets(strings.NewReader("\ufeff# hosts\n192.0.2.1\nExample.test\nexample.test.\n192.0.2.1:2540\nExample.test:1540\nhttps://Example.test/demo/ru_RU/\n\n"))
+	want := "192.0.2.1,example.test,192.0.2.1:2540,example.test:1540,https://example.test/demo/ru_RU/"
+	if err != nil || strings.Join(got, ",") != want {
 		t.Fatalf("%v %v", got, err)
 	}
-	for _, bad := range []string{"", "# none", "https://example.test", "a:1540", "192.0.2.0/24", "999.1.2.3", "::1", "a\x1bb", "-bad.test", "a..b", strings.Repeat("a", 64) + ".test", "good.test\n\xff"} {
+	for _, bad := range []string{"", "# none", "https://example.test", "https://example.test/demo/#frag", "https://example.test/demo/?x=1", "ftp://example.test/demo/", "http://user@example.test/demo/", "a:", "a:0", "a:65536", "a:99999", "a:12x", "192.0.2.0/24", "999.1.2.3", "::1", "a\x1bb", "-bad.test", "a..b", strings.Repeat("a", 64) + ".test", "good.test\n\xff"} {
 		if _, err := readChecklistTargets(strings.NewReader(bad)); err == nil {
 			t.Fatalf("accepted %q", bad)
 		}

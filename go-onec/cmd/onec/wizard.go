@@ -313,7 +313,7 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 	}
 	switch strings.Join(action.command, " ") {
 	case "checklist":
-		fmt.Fprintln(p.output, "  Targets: 1 - one IP/domain, 2 - UTF-8 host list, 0 - back")
+		fmt.Fprintln(p.output, "  Targets: 1 - one IP/host[:port] or web publication URL, 2 - UTF-8 target list, 0 - back")
 		source, err := p.choice("Target source", 2, 1)
 		if err != nil {
 			return nil, err
@@ -322,7 +322,7 @@ func wizardArguments(p wizardPrompt, action wizardAction) ([]string, error) {
 			return nil, errWizardBack
 		}
 		if source == 1 {
-			err = ask("--target", "Target IP or domain", "", true)
+			err = ask("--target", "Target IP/host[:port] or http(s) publication URL", "", true)
 		} else {
 			err = ask("--targets-file", "Target file path", "", true)
 		}

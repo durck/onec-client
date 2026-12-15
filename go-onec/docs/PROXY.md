@@ -70,6 +70,7 @@ cleanup and retry rules remain in force; checklist disables context recovery.
 
 This routes Go-managed native TCP sockets. It does not configure a system-wide
 proxy, browser traffic or the operating system's authentication networking.
+`checklist` rejects `--proxy` when its target list contains a web publication URL.
 File-backed Kerberos/KDC mode combined with `--proxy` is rejected before reading
 the credential file, because its separate KDC transport is not proxied.
 Windows SSPI retains its OS-managed authentication behavior; explicit anonymous

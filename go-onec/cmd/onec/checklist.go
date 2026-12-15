@@ -5,6 +5,8 @@ import (
 	"errors"
 	"net"
 	"onec"
+	"onec/webauth"
+	"onec/webprobe"
 	"onec/wire"
 	"strconv"
 	"strings"
@@ -29,6 +31,8 @@ type checklistOptions struct {
 	TotalTimeout time.Duration        `json:"total_timeout_ns"`
 	Interval     time.Duration        `json:"credential_interval_ns"`
 	MaxAttempts  int                  `json:"max_credential_attempts"`
+	WebInsecure  bool                 `json:"web_tls_verification_disabled,omitempty"`
+	WebAllowHTTP bool                 `json:"web_allow_http,omitempty"`
 }
 
 type checklistResult struct {
@@ -46,10 +50,14 @@ type checklistResult struct {
 	HTTPStatus    int    `json:"http_status,omitempty"`
 	Attempted     bool   `json:"authentication_requested"`
 	CleanupFailed bool   `json:"cleanup_failed"`
+	AgentPort     int    `json:"agent_port,omitempty"`
+
+	routeHostValue string
 }
 
 type checklistSummary struct {
 	Targets            int `json:"targets"`
+	WebTargets         int `json:"web_targets,omitempty"`
 	Clusters           int `json:"clusters"`
 	Databases          int `json:"databases"`
 	Users              int `json:"users"`
@@ -81,13 +89,23 @@ type checklistLogin struct {
 	Err, CleanupErr error
 }
 
+type checklistWebLogin struct {
+	Result                           webauth.LoginResult
+	Attempted                        bool
+	Err, CleanupErr                  error
+	LogoutAttempted, LogoutConfirmed bool
+}
+
 type checklistDeps struct {
-	resolve func(context.Context, string) (string, error)
-	admin   adminRunner
-	users   func(context.Context, onec.Config) ([]string, onec.Stats, error)
-	login   func(context.Context, onec.Config, onec.Credentials) checklistLogin
-	probe   portProber
-	bases   func(context.Context, onec.InfobaseListConfig) (onec.InfobaseListResult, error)
+	resolve  func(context.Context, string) (string, error)
+	admin    adminRunner
+	users    func(context.Context, onec.Config) ([]string, onec.Stats, error)
+	login    func(context.Context, onec.Config, onec.Credentials) checklistLogin
+	probe    portProber
+	bases    func(context.Context, onec.InfobaseListConfig) (onec.InfobaseListResult, error)
+	webEnum  func(context.Context, webprobe.Config) (webprobe.Report, error)
+	webUsers func(context.Context, webauth.Config) ([]string, error)
+	webLogin func(context.Context, webauth.Config, webauth.Credentials) checklistWebLogin
 }
 
 type checklistRun struct {
@@ -112,20 +130,38 @@ func newChecklistReport(o checklistOptions) checklistReport {
 	if o.Proxy != "" {
 		report.Limitations[1] = "Target DNS is delegated to SOCKS5 for each connection. Connections retain the supplied target name; resolved IPs and alias deduplication are unavailable. Use literal IP targets for address pinning."
 	}
+	if usesWebTargets(o.Targets) {
+		report.Limitations = append(report.Limitations,
+			"Web targets run anonymous publication inventory and empty-password web-client login checks only; HTTP Basic, second-factor, saved-login/QR and application workflows are outside coverage.",
+			"Web account names come from the anonymous e1cib/users list when published; an absent, non-text or failed list is a coverage gap, not proof of no accounts.",
+			"Web targets use the web client's HTTPS requirement unless --allow-http is explicit; --proxy, --transport and --transport-policy apply only to native targets.")
+	}
 	return report
 }
 
 func executeChecklist(ctx context.Context, o checklistOptions, d checklistDeps, emit func(checklistResult)) checklistReport {
 	s := checklistRun{ctx: ctx, o: o, d: d, r: newChecklistReport(o), emit: emit}
 	seenIPs := map[string]string{}
-	for _, host := range o.Targets {
+	for _, spec := range o.Targets {
 		if s.stopped() {
 			break
 		}
 		s.r.Summary.Targets++
+		target, targetErr := parseChecklistTarget(spec)
+		if targetErr != nil {
+			s.record(checklistResult{Target: spec}, "target", "error", "Invalid target specification; use IPv4/DNS name with optional :port or an http(s) publication URL", false)
+			continue
+		}
+		if target.Web {
+			s.web(checklistResult{Target: target.Spec, Endpoint: target.Spec})
+			continue
+		}
+		base := checklistResult{Target: target.Spec, routeHostValue: target.Host}
+		if target.Port != 0 {
+			base.AgentPort = target.Port
+		}
 		if o.Proxy != "" {
-			base := checklistResult{Target: host}
-			if ip := net.ParseIP(host); ip != nil {
+			if ip := net.ParseIP(target.Host); ip != nil {
 				base.ResolvedIP = ip.String()
 			}
 			s.record(base, "resolve", "info", "Target passed to SOCKS5; no local target DNS lookup", false)
@@ -133,19 +169,24 @@ func executeChecklist(ctx context.Context, o checklistOptions, d checklistDeps, 
 			continue
 		}
 		c, cancel := context.WithTimeout(ctx, o.Timeout)
-		ip, err := d.resolve(c, host)
+		ip, err := d.resolve(c, target.Host)
 		cancel()
-		base := checklistResult{Target: host, ResolvedIP: ip}
+		base.ResolvedIP = ip
 		if err != nil || net.ParseIP(ip) == nil || net.ParseIP(ip).To4() == nil {
 			s.record(base, "resolve", "error", "IPv4 resolution failed", false)
 			continue
 		}
 		s.record(base, "resolve", "info", "Target resolved and pinned for this run", false)
-		if first, ok := seenIPs[ip]; ok {
-			s.record(base, "target_alias", "info", "Duplicate resolved IP; checks are recorded under "+first, false)
+		agentPort := o.AgentPort
+		if target.Port != 0 {
+			agentPort = target.Port
+		}
+		aliasKey := net.JoinHostPort(ip, strconv.Itoa(agentPort))
+		if first, ok := seenIPs[aliasKey]; ok {
+			s.record(base, "target_alias", "info", "Duplicate resolved IP and agent port; checks are recorded under "+first, false)
 			continue
 		}
-		seenIPs[ip] = host
+		seenIPs[aliasKey] = target.Spec
 		s.host(base)
 	}
 	if ctx.Err() != nil {
@@ -162,7 +203,24 @@ func (r checklistResult) routeHost() string {
 	if r.ResolvedIP != "" {
 		return r.ResolvedIP
 	}
+	if r.routeHostValue != "" {
+		return r.routeHostValue
+	}
 	return r.Target
+}
+
+func (r checklistResult) serverName() string {
+	if r.routeHostValue != "" {
+		return r.routeHostValue
+	}
+	return r.Target
+}
+
+func (s *checklistRun) agentPort(base checklistResult) int {
+	if base.AgentPort != 0 {
+		return base.AgentPort
+	}
+	return s.o.AgentPort
 }
 
 func (s *checklistRun) record(base checklistResult, check, status, detail string, cleanup bool) {
@@ -234,7 +292,7 @@ func (s *checklistRun) admin(base checklistResult, r onec.AdminRequest, check st
 	}
 	c, cancel := context.WithTimeout(s.ctx, s.o.Timeout)
 	defer cancel()
-	cfg := onec.AdminConfig{Agent: net.JoinHostPort(base.routeHost(), strconv.Itoa(s.o.AgentPort)), Version: s.o.Version, Transport: s.o.Transport, TransportPolicy: s.o.Policy, Timeout: s.o.Timeout, DialContext: s.o.dial}
+	cfg := onec.AdminConfig{Agent: net.JoinHostPort(base.routeHost(), strconv.Itoa(s.agentPort(base))), Version: s.o.Version, Transport: s.o.Transport, TransportPolicy: s.o.Policy, Timeout: s.o.Timeout, DialContext: s.o.dial}
 	result, err := s.d.admin(c, cfg, r)
 	base.Endpoint = cfg.Agent
 	cleanup := checklistAdminCleanup(result)
@@ -275,7 +333,7 @@ func checklistAdminAuthenticated(result onec.AdminResult, request onec.AdminRequ
 // Credential outcomes are separate from the following read and cleanup: an
 // authenticated flag remains evidence even when either later stage fails.
 func (s *checklistRun) adminCredential(base checklistResult, r onec.AdminRequest, check string) (onec.AdminResult, bool) {
-	base.Endpoint = net.JoinHostPort(base.routeHost(), strconv.Itoa(s.o.AgentPort))
+	base.Endpoint = net.JoinHostPort(base.routeHost(), strconv.Itoa(s.agentPort(base)))
 	if !s.attempt(base, check) {
 		return onec.AdminResult{}, false
 	}
@@ -517,7 +575,7 @@ func (s *checklistRun) database(db checklistDatabase) {
 	if db.worker != "" {
 		row.Endpoint = db.worker
 	}
-	cfg := onec.Config{Server: db.manager, Worker: db.worker, ServerName: row.Target, Infobase: row.Database, Profile: onec.Profile{Version: s.o.Version, Application: "1CV8C"}, TransportPolicy: s.o.Policy, Timeout: s.o.Timeout, DisableContextRecovery: true, DialContext: s.o.dial}
+	cfg := onec.Config{Server: db.manager, Worker: db.worker, ServerName: row.serverName(), Infobase: row.Database, Profile: onec.Profile{Version: s.o.Version, Application: "1CV8C"}, TransportPolicy: s.o.Policy, Timeout: s.o.Timeout, DisableContextRecovery: true, DialContext: s.o.dial}
 	if s.o.Auth == onec.PasswordV2 {
 		cfg.Profile.Application = "MobileClient"
 	}
