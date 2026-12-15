@@ -100,6 +100,10 @@ func runWebWith(args []string, out, diagnostic io.Writer, enumerate webEnumerato
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	report, operationErr := enumerate(ctx, c)
+	// Enforce the same privacy boundary for externally supplied reports.
+	for i := range report.Results {
+		report.Results[i].RedactUserMetadata()
+	}
 	if baselinePath != "" && report.Complete {
 		operationErr = errors.Join(operationErr, webprobe.Compare(&report, baseline))
 	}

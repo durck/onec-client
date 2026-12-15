@@ -19,6 +19,8 @@
 
 ### Fixed
 
+- Omit user-list body metadata from inventory reports, including error
+  responses.
 - Validate wizard input before printing reusable commands to keep rejected
   publication URLs out of diagnostics. Clarify how to cancel from text fields.
 - Ignore repeated EPF call shortcuts while held, enable reset on the first edit,

@@ -136,8 +136,28 @@ var versionPattern = regexp.MustCompile(`\bvar\s+VERSION\s*=\s*["'](8\.[0-9]{1,3
 var bootstrapPattern = regexp.MustCompile(`\bvar\s+(BASE|LANG|E1CIB|VENDORPREFIX)\s*=\s*"([^"\r\n]{0,512})"`)
 var dllPattern = regexp.MustCompile(`(?i)\b[a-z0-9_]+\.dll\b`)
 
+// RedactUserMetadata drops generic body metadata from user-list results.
+// Only locally generated observations and redaction flags belong
+// in this summary. Other endpoints keep their ordinary diagnostics.
+func (x *Result) RedactUserMetadata() {
+	if x.Request.ID != "users" || len(x.Summary) == 0 {
+		return
+	}
+	safe := make(map[string]any)
+	for _, key := range []string{"users_observation", "authentication_fields_omitted"} {
+		if value, ok := x.Summary[key]; ok {
+			safe[key] = value
+		}
+	}
+	x.Summary = safe
+}
+
 func analyze(report *Report, x *Result, body []byte) {
 	id := x.Request.ID
+	if id == "users" {
+		// Also cover early returns for unexpected content and HTTP errors.
+		defer x.RedactUserMetadata()
+	}
 	trimmed := bytes.TrimSpace(bytes.TrimPrefix(body, []byte{0xef, 0xbb, 0xbf}))
 	x.Kind = "text"
 	if len(trimmed) == 0 {
@@ -165,7 +185,7 @@ func analyze(report *Report, x *Result, body []byte) {
 	if x.Status == 401 && len(x.AuthSchemes) == 0 {
 		report.finding("warn", "missing_auth_challenge", id, "HTTP 401 has no recognized WWW-Authenticate scheme")
 	}
-	if _, ok := x.Summary["iis_details"]; ok {
+	if _, ok := x.Summary["iis_details"]; ok && id != "users" {
 		report.finding("warn", "detailed_iis_error", id, "Detailed IIS error exposes handler/request information; inspect selected fields")
 	}
 	if isJSON && authMaterial(decoded) {
@@ -178,7 +198,7 @@ func analyze(report *Report, x *Result, body []byte) {
 		if code, ok := exception["reason"].(float64); ok {
 			x.Summary["exception_reason"] = code
 		}
-		if stack, ok := exception["creationStack"].(string); ok && stack != "" {
+		if stack, ok := exception["creationStack"].(string); ok && stack != "" && id != "users" {
 			set := map[string]bool{}
 			for _, name := range dllPattern.FindAllString(stack, -1) {
 				set[strings.ToLower(name)] = true

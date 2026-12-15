@@ -65,6 +65,9 @@ adds seven. These are a supported observed subset, not all 1C HTTP routes.
 | Missing-path control | GET an unlikely fixed path under the client directory | Detect byte-identical catch-all responses; not proof the path cannot exist |
 | Optional assets | GET `mainform.html`, `authform.html`, `resourceStrings`, bootstrap, service-worker, loader and mainform JavaScript | Status, representation, size and SHA-256; no dynamic dependency crawl |
 
+The user-list summary excludes XML names and namespaces, HTML diagnostic fields
+and exception details, even on error responses.
+
 If the entry exposes a recognized four-part `VERSION`, `sysver` is added to
 applicable following requests. That is a **web asset build**, not independent
 proof of the server worker build. Version/configuration/cache arguments needed
